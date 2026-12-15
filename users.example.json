@@ -1,0 +1,4 @@
+[
+  {"issuer":"https://login.example.org","subject":"one","uid":1001},
+  {"issuer":"https://login.example.org","subject":"two","uid":1002}
+]

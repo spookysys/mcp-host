@@ -1,0 +1,4 @@
+[
+  {"publish":true,"name":"org.example/hello","description":"Greet a visitor","version":"1.0.0","url":"https://mcp.example.org/hello"},
+  {"publish":false,"name":"org.example/internal"}
+]
