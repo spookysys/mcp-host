@@ -82,7 +82,7 @@ class Settings:
         return styles
 
     def routes(self, app):
-        app.router.add_get("/", self.home)
+        app.router.add_get("/", self.view)
         app.router.add_get("/site.css", self.static)
         if not self.sign_in:
             return
@@ -114,8 +114,7 @@ class Settings:
             headers={"Cache-Control": "private, no-store"},
         )
 
-    async def home(self, request):
-        signed_in = await self.account(request)
+    def home(self, signed_in):
         cards = []
         for name, info in self.access.services.items():
             if not (signed_in or info["publish"]):
@@ -257,8 +256,19 @@ class Settings:
         raise web.HTTPFound(page_url(self.service(request), request.query))
 
     async def view(self, request):
-        name = self.service(request)
-        if not await self.account(request):
+        name = self.service(request) if "service" in request.match_info else None
+        try:
+            account = await self.account(request)
+        except web.HTTPServiceUnavailable:
+            return page(
+                '<main class="services"><h1>We cannot check your access</h1>'
+                "<p>Reload this page in a few minutes. You can still sign out.</p>"
+                f"{SIGN_OUT}</main>",
+                status=503,
+            )
+        if name is None:
+            return self.home(account is not None)
+        if not account:
             return self.start_login(request, page_url(name, request.query))
         nav = f'<nav><a href="/">My services</a>{SIGN_OUT}</nav>'
         members = [k for k, folder in self.pages.items() if folder == self.pages[name]]

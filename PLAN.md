@@ -83,7 +83,8 @@ The [repeatable trials](TESTING.md) cover the following cases on Linux.
   It checked private files and sockets, revocation, assignment removal and independent restarts.
   A simulated upload lost access before its last bytes arrived. The host checked the completed request and denied it.
   The test provider also revoked a grant immediately after the first check. The host withheld the Hello reply.
-  It returned 403 because a 401 can trigger a new login and a repeat of the original request.
+  A simulated provider outage returned 503 before a call and 403 when the host could not verify access after the call.
+  A 401 can prompt a new login and a repeat of the original request. A 503 can suggest a retry.
   Signing out during the provider exchange canceled the pending login. A fresh login succeeded.
 - Chrome used the framework's Hello bundle and a development OAuth provider.
   Each site draft links to its service card, even when the site has no settings bundle.
@@ -93,6 +94,7 @@ The [repeatable trials](TESTING.md) cover the following cases on Linux.
   Two accounts used fresh SDK clients to authorize Hello and Chat separately from the listed URLs.
   Only the first account saw its changed greeting and the synthetic message. Each other service rejected the token.
   The trial also checked recovery after session expiry and sign-out.
+  Without the assignment file, both pages hid service details. Restoring the file allowed a reload. Sign-out worked during the outage.
   A missing settings script returned a recovery page with a sign-out button. Reloading after restoration worked.
   The access service can check required files before startup. The gateway checks each executable against its selected service.
   The gateway rejected swapped Hello and Chat binaries. Simulated declarations also checked collisions between private and agent sockets.

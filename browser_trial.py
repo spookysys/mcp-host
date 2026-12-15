@@ -441,6 +441,18 @@ async def trial(root, binary, tools, suite):
         await page.wait_for_url(origin + "/settings/hello/index.html")
         await page.locator("summary").first.wait_for()
         assert access.settings.sessions
+        # A failed access check must leave a way to sign out without exposing any services.
+        for path in ("/settings/hello/index.html", "/"):
+            users.unlink()
+            assert (await page.goto(origin + path)).status == 503
+            body = await page.locator("body").inner_text()
+            assert "We cannot check your access" in body, body
+            assert "Hello" not in body and "Botparty" not in body and str(root) not in body
+            if path != "/":
+                users.write_text(json.dumps(assignments))
+                await page.reload()
+                await page.locator("summary").first.wait_for()
+        await page.screenshot(path=tools / "access-unavailable.png")
         await page.get_by_text("Sign out", exact=True).click()
         await page.wait_for_url(origin + "/")
         assert not access.settings.sessions

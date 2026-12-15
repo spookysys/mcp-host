@@ -133,7 +133,9 @@ Do not expose a backend that needs a local desktop, local file pickers or unveri
 
 - Check `cargo xtask status` in the suite checkout and the service manager's logs.
   A 401 means the client needs valid access. A 503 can indicate a provider or assignment problem.
-  If access ends during a call, the host withholds the result with a 403. Check the outcome before repeating the action.
+  If the host cannot confirm access after a call, it withholds the result with a 403.
+  Check the outcome before repeating the action. The service might have completed it.
+  If the directory cannot check access, verify the assignment file and provider. Users can still sign out.
   If a settings page reports that it is unavailable, repeat the release check. Restore missing files and reload the page.
   For a 502, check the gateway, sockets and backend. Check the outcome before repeating a write.
 - To suspend access, remove the assignment atomically. An empty assignment list fails closed.

@@ -251,8 +251,10 @@ async def setup(stack, root, binary, caddy):
 
     async def introspect(request):
         token = (await request.post())["token"]
+        if token == "outage" and token not in claims:
+            raise web.HTTPServiceUnavailable()
         answer = web.json_response(claims.get(token, {"active": False}))
-        if token == "withdraw":
+        if token in ("withdraw", "outage"):
             claims.pop(token, None)
         return answer
 
@@ -485,11 +487,13 @@ for action in (lambda: open(sys.argv[1]), lambda: socket.socket(socket.AF_UNIX).
         if caddy is None:
             await codex_greeting(root, url)
         await post("two", call, sessions["one"], 404)
-        # The provider revokes the grant immediately after the initial access check.
-        tokens["withdraw"] = tokens["one"]
-        withheld = await post("withdraw", call, sessions["one"], 403)
-        assert "Ada" not in withheld.text and "Mcp-Session-Id" not in withheld.headers
-        await post("withdraw", call, sessions["one"], 401)
+        # Verification can fail before or after a call. Only the latter may have made a change.
+        for token, before in (("withdraw", 401), ("outage", 503)):
+            tokens[token] = tokens["one"]
+            withheld = await post(token, call, sessions["one"], 403)
+            assert "Ada" not in withheld.text and "Mcp-Session-Id" not in withheld.headers
+            assert "before trying again" in withheld.text
+            await post(token, call, sessions["one"], before)
         await post("two", call, sessions["two"])
         # The browser trial checks login. Here we exercise a live settings connection across UIDs.
         tokens["page"] = dict(tokens["one"], aud=access.origin + "/settings", scope="settings")

@@ -115,12 +115,17 @@ class Access:
             uid = await self.identity(token, resource, "mcp")
             if uid:
                 reply = await self.relay(request, uid, body)
-                # A call can wait for approval. A fresh login must not replay it.
-                if reply.body and await self.identity(token, resource, "mcp") != uid:
-                    raise web.HTTPForbidden(
-                        text="Access ended. Check whether the action completed before trying again."
-                    )
-                return reply
+                if not reply.body:
+                    return reply
+                # A call can wait for approval. Do not invite a login or retry after it ran.
+                try:
+                    if await self.identity(token, resource, "mcp") == uid:
+                        return reply
+                except web.HTTPServiceUnavailable:
+                    pass
+                raise web.HTTPForbidden(
+                    text="Cannot confirm access. Check whether the action completed before trying again."
+                )
         meta = self.origin + "/.well-known/oauth-protected-resource" + request.path
         raise web.HTTPUnauthorized(
             headers={"WWW-Authenticate": f'Bearer resource_metadata="{meta}"'}
