@@ -21,7 +21,13 @@ async def consent(root, server, http):
     url = str(server.make_url("/mcp/gdrive"))
     init = initialize(name="claude-code")
     headers = {"Mcp-Session-Id": (await http.post(url, json=init)).headers["Mcp-Session-Id"]}
-    await http.post(url, headers=headers, json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+    listing = {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}
+    remote = (await http.post(url, headers=headers, json=listing)).json()["result"]
+    direct = await local(root / "mcp-gdrive.sock", "tools/list", {})
+    assert remote == direct
+    write = next(tool for tool in remote["tools"] if tool["name"] == "update_cell")
+    assert write["_meta"]["anthropic/requiresUserInteraction"] is True
+    assert "exact action" in write["description"]
     args = {"spreadsheet_id": "synthetic", "cell": "Example!A1", "value": "Trial"}
     call = {
         "jsonrpc": "2.0",

@@ -111,6 +111,7 @@ The [repeatable trials](TESTING.md) cover the following cases on Linux.
   Chrome refreshed an empty History index. Only the first account could find and open a synthetic Signal message.
   The host rejected requests for the Botparty main connection and the private Chat import connection.
 - Botparty, Drive, Signal and Chat ran with synthetic data.
+  Drive returned the same tool list locally and through the gateway, including its confirmation marker and consent text.
   Drive waited for an enforced decision and honored refusal despite a client name that claimed local confirmation.
   In Chrome, two accounts reviewed simultaneous cell updates. Each saw its own cell, the spreadsheet ID and the proposed value.
   Rejecting one left the other pending. Each assistant received its own rejection note. Neither assistant could list or call the admin decision tool.
@@ -135,7 +136,9 @@ Check the installation layout again if native delivery changes.
 The shared approval card names the gateway as the requesting client. It cannot identify a particular assistant.
 In the framework's `mcps/libs/src/consent.rs`, "Allow 15 min" covers the whole permission group across that user's connections.
 The button in `ui/libs/consent.ts` does not explain that scope. Verify that people understand which actions and assistants the grant covers.
-The browser trial tests refusal only.
+The browser trial tests refusal only. It depends on a backend that waits for the decision.
+If a backend delegates confirmation to the assistant, verify that the intended assistant actually asks before it acts.
+A marker in the tool list cannot establish that the assistant asked. Keep unverified actions private.
 
 Keep these suite pages private until the following checks pass.
 
