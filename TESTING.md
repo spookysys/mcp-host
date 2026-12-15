@@ -61,6 +61,21 @@ Before enabling a service, review local file access, external providers and ever
 Test that the intended person sees the exact action and can reject it.
 Verify account recovery with the selected provider. Test each supported assistant against the private endpoint.
 
+## Check the installed sockets
+
+Use the separate accounts from [operations](OPERATIONS.md#run-one-gateway-per-account).
+Check each listener with `stat -c '%U %G %a %n' /path/to/socket`. Expect mode `770` with the documented umask.
+
+| Socket | Owner | Group | Must not connect |
+| --- | --- | --- | --- |
+| `access.sock` | Access service | Caddy | Backend accounts |
+| Each `gateway.sock` | Its backend account | Access service | Caddy and other backend accounts |
+
+Check that the access account cannot open a backend's admin socket directly.
+Set a distinct greeting for each account. Call Hello over HTTPS with both identities.
+Restart the access service alone. Repeat both calls with the same assistant sessions.
+The gateways keep these sessions. The browser needs a new sign-in.
+
 ## Check the Codex client offline
 
 Use the installed Codex app server with an empty profile and a private network namespace.

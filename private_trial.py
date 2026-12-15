@@ -45,13 +45,14 @@ async def wait_for(path, process):
 
 
 @asynccontextmanager
-async def run(root, *command, uid=None):
+async def run(root, *command, uid=None, umask=-1):
     home = root / str(uid) / "private" if uid else root
     env = {"PATH": str(root) + ":" + os.defpath, "HOME": str(home), "XDG_RUNTIME_DIR": str(home)}
     process = await asyncio.create_subprocess_exec(
         *command,
         cwd=root,
         env=env,
+        umask=umask,
         **({"user": uid, "group": uid, "extra_groups": []} if uid else {}),
         stdout=subprocess.DEVNULL,
     )
@@ -177,11 +178,12 @@ async def accounts(stack, root, binary, suite=None):
     for uid in (1001, 1002):
         folder = root / str(uid)
         folder.mkdir()
-        folder.chmod(0o711)
+        os.chown(folder, uid, 0)
+        folder.chmod(0o2710)
         home = folder / "private"
         home.mkdir(mode=0o700)
         (home / "data").write_text(str(uid))
-        for path in (folder, home, home / "data"):
+        for path in (home, home / "data"):
             os.chown(path, uid, uid)
         for name in site["services"]:
             process = await stack.enter_async_context(run(root, root / (name + "d"), uid=uid))
@@ -196,7 +198,7 @@ async def accounts(stack, root, binary, suite=None):
 async def workers(root, binary, suite):
     # Chrome runs outside the namespace. Only the access service needs the gateway sockets.
     async with AsyncExitStack() as stack:
-        gateways, _ = await accounts(stack, root, binary, suite)
+        await accounts(stack, root, binary, suite)
         if suite:
             async with ClientSession(connector=GatewayConnector(root, 1001)) as gateway:
                 for path in ("/settings/chat", "/settings/chat/ingest"):
@@ -209,10 +211,6 @@ async def workers(root, binary, suite):
             async with run(root, signal, uid=1001) as process:
                 await wait_for(home / "mcp-chat_signal-admin.sock", process)
                 await import_history(home)
-        for uid in gateways:
-            path = root / str(uid) / "gateway.sock"
-            os.chown(path, uid, 0)
-            path.chmod(0o660)
         print(root, flush=True)
         await asyncio.to_thread(sys.stdin.read)
 
@@ -315,9 +313,12 @@ async def start_gateway(stack, root, uid):
             "--bin-dir",
             root,
             uid=uid,
+            umask=0o007,
         )
     )
     await wait_for(path, proc)
+    socket_info = path.stat()
+    assert (socket_info.st_uid, socket_info.st_gid, socket_info.st_mode & 0o777) == (uid, 0, 0o770)
     return proc
 
 

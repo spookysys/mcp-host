@@ -86,6 +86,10 @@ The [repeatable trials](TESTING.md) cover the following cases on Linux.
   A simulated provider outage returned 503 before a call and 403 when the host could not verify access after the call.
   A 401 can prompt a new login and a repeat of the original request. A 503 can suggest a retry.
   Signing out during the provider exchange canceled the pending login. A fresh login succeeded.
+- A separate Linux trial ran Caddy, the access service and two Hello accounts under four unprivileged UIDs.
+  The command-line checks and startup passed with a readable release directory. Search permission alone prevented Python imports.
+  The [socket checks](TESTING.md#check-the-installed-sockets) passed. Both assistant sessions worked after an access service restart.
+  This trial used loopback HTTPS and synthetic token responses.
 - Chrome used the framework's Hello bundle and a development OAuth provider.
   Each site draft links to its service card, even when the site has no settings bundle.
   A separate HTTP trial checked the public card, private service exclusion and absence of browser sign-in without a bundle.

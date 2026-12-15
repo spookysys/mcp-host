@@ -8,7 +8,9 @@ Every assigned identity gets the selected suite. Use a separate site for a diffe
 
 Use Python 3.11 or later with aiohttp 3.13 or later in the 3.x series.
 Keep each release in a separate directory. These examples use `/srv/mcp/current` for the active release.
+Give the gateway and access accounts read and search permission on the release directory. Only the operator should modify it.
 Keep private configuration in `/etc/mcp-host`. Keep secrets out of the checkout and the site file.
+Both processes need to read `site.json`. Only the access service needs `users.json` and the client secret.
 
 1. Copy [site.example.json](site.example.json) to `/etc/mcp-host/site.json`.
    Set the public HTTPS origin and the provider URLs. Use the provider's metadata.
@@ -125,7 +127,7 @@ mcp.example.org {
 ```
 
 Test the private site before enabling external access. Check the directory, settings, sign-out and a tool call.
-Test denial with a second identity. See [verification](TESTING.md).
+Test denial with a second identity. Verify the [socket permissions](TESTING.md#check-the-installed-sockets) after each restart.
 Use only the default protocol build and request-response tools.
 Do not expose a backend that needs a local desktop, local file pickers or unverified approvals.
 
