@@ -1,7 +1,24 @@
 # mcp-host
 
-Prepare multi-user deployments and publication for servers built with [mcp-daemon](https://github.com/spookysys/mcp-daemon).
-For personal SSH access, use the framework's HOSTING.md directly.
+Use this project to offer an MCP over the web, even if you are its only user.
+For local Linux development or personal access over SSH, use [mcp-daemon](https://github.com/spookysys/mcp-daemon) alone.
+That includes desktop agents on Windows and macOS that can start SSH.
+
+## Scope
+
+The dependency runs one way. `mcp-host` builds on `mcp-daemon`.
+The framework owns the shared UI and Cockpit integration. Each application owns its settings page.
+
+The planned `mcp-expose` gateway will accept authenticated HTTPS requests from cloud clients.
+For multiple users, route each verified identity to its own isolated set of single-user daemons.
+Keep the hosted settings transport separate from agent access. Reuse the application's settings page.
+Someone who discovers an MCP in a directory should be able to sign in and configure it without Linux knowledge.
+
+Developers can use existing tools for server administration. This project also covers deployment and publication of individual MCPs and collections.
+
+## Available today
+
+The gateway and hosted settings pages are still proposals.
 
 Run the independent checks with Python 3.9 or later. They work offline.
 
@@ -24,4 +41,3 @@ Save each approved line separately as server.json. Follow the [Registry instruct
 to validate the schema, prove ownership and publish from the corresponding directory.
 
 These commands do not start a gateway, contact a registry or change the host.
-The location of a future HTTP gateway remains open.
