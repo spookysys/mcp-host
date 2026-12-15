@@ -18,8 +18,8 @@ from mcp.shared.auth import OAuthClientInformationFull
 from playwright.async_api import async_playwright
 
 from access import Access
-from host import drafts
-from private_trial import certificate, free_port, serve_site, trial_site
+from host import drafts, endpoint
+from private_trial import INIT, certificate, free_port, serve_site, trial_site
 from trial import client
 
 
@@ -95,7 +95,9 @@ class Assistant:
         raise AssertionError("Unexpected client registration")
 
 
-async def greet(chrome, subject, url, callback, cert):
+@asynccontextmanager
+async def assistant(chrome, subject, url, cert, others):
+    callback = urljoin(url, "/agent-callback")
     page = await chrome.new_page(ignore_https_errors=True)
     profile = Assistant(callback)
 
@@ -118,9 +120,13 @@ async def greet(chrome, subject, url, callback, cert):
         ) as http,
         client(url, http) as (session, _),
     ):
-        reply = await session.call_tool("greet", {"name": "Ada"})
+        for other in others:
+            # Disable automatic sign-in so the SDK cannot obtain a second grant.
+            headers = {"Authorization": "Bearer " + profile.tokens.access_token}
+            denied = await http.post(other, json=INIT, headers=headers, auth=None)
+            assert denied.status_code == 401
+        yield session
     await page.close()
-    return reply.content[0].text
 
 
 async def check_subscriptions(chrome, page, chat):
@@ -186,19 +192,26 @@ async def trial(root, binary, tools, suite):
         cert, key = certificate(root)
         shutil.copy(Path(__file__).with_name("provider.mjs"), root)
         (root / "node_modules").symlink_to(tools / "node_modules")
-        provider = await launch("node", "provider.mjs", issuer, origin, cert, key)
+        config = trial_site(suite)
+        services = config["services"]
+        resources = [endpoint(origin, name) for name in services]
+        provider = await launch("node", "provider.mjs", issuer, origin, cert, key, *resources)
         assert await provider.stdout.readline() == b"ready\n"
         assignments = await stack.enter_async_context(
             isolated_accounts(binary, root, issuer, suite)
         )
         users = root / "users.json"
         users.write_text(json.dumps(assignments))
-        config = trial_site(suite)
-        config["services"]["hello"]["publish"] = True
-        (listing,) = drafts(config)
-        # Keep the published paths and substitute the private HTTPS origin.
-        card = urlsplit(listing["websiteUrl"]).fragment
-        remote = urlsplit(listing["remotes"][0]["url"]).path
+        services["hello"]["publish"] = True
+        if suite:
+            services["chat"].update(
+                publish=True,
+                name="org.example/chat",
+                version="1.0.0",
+                description="Search your messages.",
+                first_use="Ask your assistant to search your messages for moonflower.",
+            )
+        listings = drafts(config)
         config.update(
             origin=origin,
             issuer=issuer,
@@ -219,16 +232,39 @@ async def trial(root, binary, tools, suite):
             ignore_https_errors=True, viewport={"width": 960, "height": 720}
         )
         page.on("pageerror", lambda e: print("Page error", str(e)[:120]))
-        config["services"]["hello"]["publish"] = False
-        assert "/mcp/hello" not in (await http.get(origin)).text
-        config["services"]["hello"]["publish"] = True
-        await page.goto(origin + "/#" + card)
+        listed = {}
+        # Keep the draft paths and substitute the private HTTPS origin.
+        for listing in listings:
+            card = urlsplit(listing["websiteUrl"]).fragment
+            remote = urlsplit(listing["remotes"][0]["url"]).path
+            await page.goto(origin + "/#" + card)
+            article = page.locator("article:target")
+            assert await article.locator("h2").inner_text() == listing["title"]
+            address = await article.locator("code").inner_text()
+            assert address == origin + remote
+            listed[listing["title"]] = address
+        assert set(listed) == ({"Hello", "Chat"} if suite else {"Hello"})
+        assert await page.locator("article").count() == len(listings)
+        if suite:
+            assert "/mcp/botparty" not in (await http.get(origin)).text
+        await page.screenshot(path=tools / "home.png", full_page=True)
+        destination = page.url
+        await page.goto("about:blank")
+        await page.set_viewport_size({"width": 360, "height": 720})
+        await page.goto(destination)
         article = page.locator("article:target")
-        assert await article.locator("h2").inner_text() == listing["title"]
-        listed = await article.locator("code").inner_text()
-        assert listed == origin + remote
-        await page.screenshot(path=tools / "home.png")
+        await article.locator("code").wait_for()
+        assert await article.evaluate("el => el.getBoundingClientRect().bottom <= innerHeight")
+        assert await article.evaluate("el => getComputedStyle(el).outlineStyle == 'solid'")
+        assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        await page.screenshot(path=tools / "mobile.png")
+        await page.set_viewport_size({"width": 960, "height": 720})
         await page.get_by_role("link", name="Configure Hello").click()
+        await page.get_by_role("link", name="Cancel").click()
+        await page.get_by_text("Sign-in did not finish").wait_for()
+        assert not access.settings.sessions and not access.settings.flows
+        await page.screenshot(path=tools / "retry.png")
+        await page.get_by_role("link", name="Try again").click()
         await authorize(page, "one")
         await page.wait_for_url(origin + "/settings/hello/index.html")
         await page.locator("summary").first.wait_for()
@@ -281,9 +317,18 @@ async def trial(root, binary, tools, suite):
             await page.locator("summary").first.wait_for()
 
         for subject, expected in (("one", "Welcome, Ada!"), ("two", "Hello, Ada!")):
-            assert (
-                await greet(chrome, subject, listed, origin + "/agent-callback", cert) == expected
-            )
+            for title, url in listed.items():
+                others = set(resources) - {url}
+                async with assistant(chrome, subject, url, cert, others) as session:
+                    if title == "Hello":
+                        reply = await session.call_tool("greet", {"name": "Ada"})
+                        assert reply.content[0].text == expected
+                    else:
+                        reply = await session.call_tool("search", {"query": "moonflower"})
+                        hits = reply.structuredContent["hits"]
+                        assert [hit["text"] for hit in hits] == (
+                            ["Synthetic moonflower"] if subject == "one" else []
+                        )
         # Expire the site session while the page is open. The provider grant is still valid.
         access.settings.sessions.clear()
         await page.reload()
@@ -293,7 +338,7 @@ async def trial(root, binary, tools, suite):
         await page.get_by_text("Sign out", exact=True).click()
         await page.wait_for_url(origin + "/")
         assert not access.settings.sessions
-        print("Browser sign-in, consent, settings, agent greeting and sign-out passed.")
+        print("Browser sign-in, recovery, consent, settings, assistant calls and sign-out passed.")
 
 
 if __name__ == "__main__":

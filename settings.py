@@ -27,8 +27,9 @@ def page_url(name, query=None):
     return path + "?" + urlencode(list(query.items())) if query else path
 
 
-def page(body, assets=""):
+def page(body, assets="", *, status=200):
     return web.Response(
+        status=status,
         content_type="text/html",
         headers={
             "Cache-Control": "no-store",
@@ -156,13 +157,16 @@ class Settings:
     async def finish(self, request):
         state = request.cookies.get(FLOW)
         if not state or request.query.get("state") != state:
-            raise web.HTTPForbidden()
+            return self.recover(status=403)
         flow = self.flows.get(state)
-        if not flow or flow[0] < time.monotonic() or "code" not in request.query:
+        if not flow:
             return self.recover()
         until, verifier, destination = flow
         if not verifier:
             return self.recover()
+        if until <= time.monotonic() or "error" in request.query or not request.query.get("code"):
+            self.flows.pop(state)
+            return self.recover(destination)
         # Consume the verifier once. Sign-out can still cancel the pending exchange.
         self.flows[state] = (until, None, destination)
         data = {
@@ -177,16 +181,16 @@ class Settings:
                 self.config["token"], auth=self.access.auth, data=data, allow_redirects=False
             ) as response:
                 if response.status != 200:
-                    return self.recover()
+                    return self.recover(destination)
                 token = (await response.json())["access_token"]
             uid = await self.access.identity(token, self.resource, "settings")
-        except (ClientError, OSError, KeyError, TypeError, ValueError):
-            return self.recover()
+        except (ClientError, OSError, KeyError, TypeError, ValueError, web.HTTPServiceUnavailable):
+            return self.recover(destination)
         finally:
             pending = self.flows.pop(state, None)
         now = time.monotonic()
         if not pending or until <= now or not uid:
-            return self.recover()
+            return self.recover(destination)
         self.sessions = {k: v for k, v in self.sessions.items() if v[0] > now}
         key = secrets.token_urlsafe()
         self.sessions.pop(request.cookies.get(COOKIE), None)
@@ -196,10 +200,13 @@ class Settings:
         cookie(reply, FLOW, "", 0)
         raise reply
 
-    def recover(self):
+    def recover(self, destination="/", status=200):
+        retry = "/login" if destination == "/" else escape(destination)
         return page(
             '<main class="services"><h1>Sign-in did not finish</h1>'
-            '<p>Check that you used the invited account.</p><a href="/">Try again</a></main>'
+            "<p>Use the account that has access to this service.</p>"
+            f'<p><a href="{retry}">Try again</a></p><a href="/">My services</a></main>',
+            status=status,
         )
 
     async def account(self, request):

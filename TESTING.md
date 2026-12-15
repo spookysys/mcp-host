@@ -27,7 +27,8 @@ timeout -k 5 25 sh keyring_trial.sh
 - The namespace trial uses two real Linux UIDs and synthetic token responses.
   It checks isolation, denial, revocation, backend failure and restarts. It needs no permanent accounts.
 - The browser trial uses Caddy, a local OAuth provider, a development login and a temporary certificate.
-  Two independent SDK clients start at the listed URL. Each signs in through Chrome with a separate account.
+  Chrome follows each draft to the selected card. The trial cancels sign-in once and retries from the recovery page.
+  The trial uses a fresh SDK client for each account and listing. Each grant must work only for its service.
   Check that only the first greeting changes. The shared Essentials page must show only Botparty, Drive and History.
   The trial sends two messages inside a temporary Botparty room. It checks subscription updates, independent close and isolation.
   It also checks that the chat stylesheet loads and sign-in preserves the selected view.

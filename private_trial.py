@@ -125,22 +125,23 @@ async def serve_site(stack, root, caddy, access):
     reverse_proxy unix/{listener}
 }}
 """)
-    await stack.enter_async_context(run(root, caddy, "run", "--config", conf))
+    proxy = await stack.enter_async_context(run(root, caddy, "run", "--config", conf))
     http = await stack.enter_async_context(
         httpx.AsyncClient(
             verify=ssl.create_default_context(cafile=str(cert)), trust_env=False, timeout=5
         )
     )
-    for _ in range(100):
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        if proxy.returncode is not None:
+            raise RuntimeError(f"Caddy exited with {proxy.returncode} during startup")
         try:
             meta = await http.get(origin + "/.well-known/oauth-protected-resource/mcp/hello")
             assert meta.json()["resource"] == origin + "/mcp/hello"
-            break
+            return http
         except httpx.ConnectError:
-            await asyncio.sleep(0.04)
-    else:
-        raise TimeoutError("Caddy did not start")
-    return http
+            await asyncio.sleep(0.1)
+    raise TimeoutError("Caddy is running but did not serve the Hello metadata")
 
 
 def trial_site(suite):
@@ -473,12 +474,22 @@ for action in (lambda: open(sys.argv[1]), lambda: socket.socket(socket.AF_UNIX).
         await post("two", call, sessions["one"], 404)
         # The browser trial checks login. Here we exercise a live settings connection across UIDs.
         tokens["page"] = dict(tokens["one"], aud=access.origin + "/settings", scope="settings")
+        callback = access.origin + "/callback"
+        missing = await http.get(callback, params={"state": "expired"})
+        assert missing.status_code == 403 and "Try again" in missing.text
+        login = await http.get(access.origin + "/settings/hello/index.html?view=1&mode=2")
+        state = login.cookies["__Host-login"]
+        wrong = await http.get(callback, params={"state": "wrong", "code": "success"})
+        assert wrong.status_code == 403 and state in access.settings.flows
+        denied = await http.get(callback, params={"state": state, "error": "access_denied"})
+        assert 'href="/settings/hello/index.html?view=1&amp;mode=2"' in denied.text
+        assert state not in access.settings.flows
+        await http.get(callback, params={"state": state, "code": "success"})
+        assert not access.settings.sessions
         for code in ("cancel", "success"):
             login = await http.get(access.origin + "/login")
             state = login.cookies["__Host-login"]
-            reply = await http.get(
-                access.origin + "/callback", params={"state": state, "code": code}
-            )
+            reply = await http.get(callback, params={"state": state, "code": code})
             assert state not in access.settings.flows
             if code == "cancel":
                 assert not access.settings.sessions and "__Host-settings" not in reply.cookies

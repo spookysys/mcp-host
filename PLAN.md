@@ -84,8 +84,11 @@ The [repeatable trials](TESTING.md) cover the following cases on Linux.
   A simulated upload lost access before its last bytes arrived. The host checked the completed request and denied it.
   Signing out during the provider exchange canceled the pending login. A fresh login succeeded.
 - Chrome used the framework's Hello bundle and a development OAuth provider.
-  The trial covered a directory listing, sign-in, permission review, a settings change, an agent call, recovery and sign-out.
-  Two fresh SDK clients discovered authorization from the listed URL. Only the first account saw its changed greeting.
+  Each draft links to its service card. Chrome checked the directory on desktop and at 360 pixels.
+  Canceling sign-in discarded the pending request. A retry returned to the selected settings page.
+  Two accounts used fresh SDK clients to authorize Hello and Chat separately from the listed URLs.
+  Only the first account saw its changed greeting and the synthetic message. Each other service rejected the token.
+  The trial also checked recovery after session expiry and sign-out.
   The same Hello page also changed the greeting through a private local Cockpit session.
 - A separate [Keycloak trial](OPERATIONS.md#keycloak-example-for-hello) used version 26.8.3 in production mode on loopback.
   Chrome used generated accounts and separate consent prompts for settings and assistant access.

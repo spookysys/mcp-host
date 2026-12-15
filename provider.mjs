@@ -3,7 +3,7 @@ import { Provider } from "oidc-provider";
 import https from "node:https";
 import fs from "node:fs";
 
-const [issuer, origin, cert, key] = process.argv.slice(2);
+const [issuer, origin, cert, key, ...resources] = process.argv.slice(2);
 const provider = new Provider(issuer, {
     clients: [{
         client_id: "trial",
@@ -22,7 +22,7 @@ const provider = new Provider(issuer, {
             enabled: true,
             getResourceServerInfo(ctx, resource, client) {
                 if (client.clientId === "trial" && resource === origin + "/settings") return { scope: "settings", audience: resource };
-                if (client.clientId === "assistant" && resource === origin + "/mcp/hello") return { scope: "mcp", audience: resource };
+                if (client.clientId === "assistant" && resources.includes(resource)) return { scope: "mcp", audience: resource };
                 throw Error("Unknown service");
             },
         },
