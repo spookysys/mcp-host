@@ -122,7 +122,9 @@ The [repeatable trials](TESTING.md) cover the following cases on Linux.
   Rejecting one left the other pending. Each assistant received its own rejection note. Neither assistant could list or call the admin decision tool.
   An isolated GNOME keyring retained a synthetic secret across sessions.
   Reinstalling the same binaries preserved a setting and the searchable Chat index.
-- Two selected services passed the Registry schema. The output directory excluded the private service. The trials do not publish or create external accounts.
+- Two selected services passed the Registry schema. The output directory excluded the private service.
+  The command rejected a missing schema identifier and an invalid second listing before creating the directory.
+  A second run left existing drafts unchanged. The trials do not publish or create external accounts.
 
 ## Before opening a site
 

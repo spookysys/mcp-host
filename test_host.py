@@ -1,9 +1,10 @@
+import importlib.util
 import json
 import tempfile
 import unittest
 from pathlib import Path
 
-from host import check_users, drafts, settings_doors, unique, write_drafts
+from host import check_users, drafts, settings_doors, unique, validate_drafts, write_drafts
 
 
 class Checks(unittest.TestCase):
@@ -92,6 +93,21 @@ class Checks(unittest.TestCase):
             info.update(settings=page, settings_main=main)
             with self.subTest(page=page, main=main), self.assertRaises(ValueError):
                 drafts(site)
+
+    def test_wrong_registry_schema(self):
+        for schema in ({}, True, {"$id": "https://example.org/other"}):
+            with self.subTest(schema=schema), self.assertRaisesRegex(ValueError, "Registry schema"):
+                validate_drafts(drafts(self.servers), schema)
+
+    @unittest.skipUnless(importlib.util.find_spec("jsonschema"), "Install jsonschema")
+    def test_suite_validation(self):
+        (first,) = drafts(self.servers)
+        second = dict(first, name="org.example/second", description="too long")
+        schema = {"$id": first["$schema"], "properties": {"description": {"maxLength": 5}}}
+        with self.assertRaisesRegex(ValueError, r"org.example/second \$\.description"):
+            validate_drafts([dict(first, description="Hello"), second], schema)
+        with self.assertRaisesRegex(ValueError, "Invalid Registry schema"):
+            validate_drafts([], dict(schema, type="unknown"))
 
     def test_suite_output(self):
         site = json.loads(Path("site.example.json").read_text())

@@ -155,6 +155,7 @@ Do not expose a backend that needs a local desktop, local file pickers or unveri
 
 Save the [Registry schema](https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json) as `server.schema.json`.
 Install the Python jsonschema package. Choose a new directory for each review to exclude stale listings.
+Use a trusted copy of the schema. The command checks its version identifier and validates every listing before writing files.
 
 ```sh
 python3 host.py draft /etc/mcp-host/site.json --schema server.schema.json --output review

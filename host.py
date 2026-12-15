@@ -6,6 +6,8 @@ import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
+REGISTRY_SCHEMA = "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json"
+
 
 def check_users(users):
     if not isinstance(users, list) or not users:
@@ -129,12 +131,33 @@ def drafts(servers):
         urls.add(url)
         result.append(
             {
-                "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+                "$schema": REGISTRY_SCHEMA,
                 **public,
                 "remotes": [{"type": "streamable-http", "url": url}],
             }
         )
     return result
+
+
+def validate_drafts(listings, schema):
+    if not isinstance(schema, dict) or schema.get("$id") != REGISTRY_SCHEMA:
+        raise ValueError(f"Use the Registry schema from {REGISTRY_SCHEMA}")
+    try:
+        import jsonschema
+    except ImportError:
+        raise ValueError("Install jsonschema to validate Registry drafts") from None
+
+    validator = jsonschema.validators.validator_for(schema)
+    try:
+        validator.check_schema(schema)
+    except jsonschema.SchemaError as error:
+        raise ValueError(f"Invalid Registry schema: {error.message}") from error
+    check = validator(schema)
+    for listing in listings:
+        try:
+            check.validate(listing)
+        except jsonschema.ValidationError as error:
+            raise ValueError(f"{listing['name']} {error.json_path}: {error.message}") from error
 
 
 def write_drafts(directory, listings):
@@ -178,16 +201,7 @@ if __name__ == "__main__":
         else:
             listings = drafts(data)
             if args.schema:
-                try:
-                    import jsonschema
-                except ImportError:
-                    parser.error("Install jsonschema to validate Registry drafts")
-                schema = read(args.schema)
-                try:
-                    for draft in listings:
-                        jsonschema.validate(draft, schema)
-                except (jsonschema.ValidationError, jsonschema.SchemaError) as error:
-                    parser.error(error.message)
+                validate_drafts(listings, read(args.schema))
             if args.output:
                 write_drafts(args.output, listings)
             else:
