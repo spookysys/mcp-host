@@ -1,8 +1,9 @@
 import json
+import tempfile
 import unittest
 from pathlib import Path
 
-from host import check_users, drafts, unique
+from host import check_users, drafts, unique, write_drafts
 
 
 class Checks(unittest.TestCase):
@@ -76,6 +77,31 @@ class Checks(unittest.TestCase):
             site["services"]["hello"]["settings"] = invalid
             with self.subTest(settings=invalid), self.assertRaises(ValueError):
                 drafts(site)
+
+    def test_suite_output(self):
+        site = json.loads(Path("site.example.json").read_text())
+        entries = site["services"]
+        for name in ("first", "second"):
+            entries[name] = dict(entries["hello"], name="org.example/" + name, publish=True)
+        listings = drafts(site)
+        self.assertEqual(len(listings), 2)
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp) / "review"
+            for invalid in ("../escape", "org.example/..", "/absolute", "a/b/c"):
+                with self.assertRaises(ValueError):
+                    write_drafts(directory, [listings[0], {"name": invalid}])
+                self.assertFalse(directory.exists())
+            write_drafts(directory, listings)
+            with self.assertRaises(FileExistsError):
+                write_drafts(directory, [])
+            self.assertEqual(len(list(directory.rglob("server.json"))), 2)
+            for name in ("first", "second"):
+                path = directory / "org.example" / name / "server.json"
+                listing = json.loads(path.read_text())
+                self.assertEqual(listing["title"], entries[name]["title"])
+                self.assertEqual(listing["websiteUrl"], site["origin"] + "/#service-" + name)
+                self.assertEqual(listing["remotes"][0]["url"], site["origin"] + "/mcp/" + name)
+                self.assertNotIn("first_use", listing)
 
     def test_private_service_does_not_need_registry_metadata(self):
         site = json.loads(Path("site.example.json").read_text())

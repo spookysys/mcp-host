@@ -104,7 +104,7 @@ The [repeatable trials](TESTING.md) cover the following cases on Linux.
   Drive waited for an enforced decision and honored refusal despite a client name that claimed local confirmation.
   An isolated GNOME keyring retained a synthetic secret across sessions.
   Reinstalling the same binaries preserved a setting and the searchable Chat index.
-- The example draft passed the Registry schema. The trials do not publish or create external accounts.
+- Two selected services passed the Registry schema. The output directory excluded the private service. The trials do not publish or create external accounts.
 
 ## Before opening a site
 

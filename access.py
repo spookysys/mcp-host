@@ -16,7 +16,7 @@ from aiohttp import (
     web,
 )
 
-from host import check_users, read, services
+from host import check_users, endpoint, read, services
 from settings import Settings
 from transport import GatewayConnector
 
@@ -55,7 +55,7 @@ class Access:
         name = request.match_info["service"]
         if name not in self.services:
             raise web.HTTPNotFound()
-        return self.origin + "/mcp/" + name
+        return endpoint(self.origin, name)
 
     async def metadata(self, request):
         return web.json_response(

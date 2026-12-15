@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 
 from aiohttp import ClientError, ClientSession, WSMsgType, web
 
-from host import settings_page
+from host import card_id, endpoint, settings_page
 from transport import GatewayConnector, bridge
 
 COOKIE = "__Host-settings"
@@ -95,13 +95,13 @@ class Settings:
         for name, info in self.access.services.items():
             if not (signed_in or info["publish"]):
                 continue
-            url = escape(self.access.origin) + "/mcp/" + name
+            url = escape(endpoint(self.access.origin, name))
             link = (
                 f'<a href="{page_url(name)}">Configure {escape(info["title"])}</a>'
                 if name in self.pages
                 else ""
             )
-            cards.append(f"""<article><h2>{escape(info["title"])}</h2>
+            cards.append(f"""<article id="{card_id(name)}"><h2>{escape(info["title"])}</h2>
 <p>{escape(info["description"])}</p><p>Add this address to your assistant. Sign in and review the permissions it requests.</p>
 <code>{url}</code><p>{escape(info["first_use"])}</p>
 {link}</article>""")

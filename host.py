@@ -66,11 +66,20 @@ def services(site):
     return entries
 
 
+def endpoint(origin, name):
+    return origin + "/mcp/" + name
+
+
+def card_id(name):
+    return "service-" + name
+
+
 def drafts(servers):
-    if isinstance(servers, dict):
+    site = servers if isinstance(servers, dict) else None
+    if site is not None:
         servers = [
-            dict(info, url=servers["origin"] + "/mcp/" + name)
-            for name, info in services(servers).items()
+            dict(info, url=endpoint(site["origin"], name), card=card_id(name))
+            for name, info in services(site).items()
         ]
     if not isinstance(servers, list) or not servers:
         raise ValueError("Supply at least one server")
@@ -83,6 +92,9 @@ def drafts(servers):
         public = {key: server[key] for key in ("name", "description", "version")}
         if not all(isinstance(v, str) and v.strip() for v in public.values()):
             raise ValueError("Missing public metadata")
+        if site is not None:
+            public["title"] = server["title"]
+            public["websiteUrl"] = site["origin"] + "/#" + server["card"]
         url = server["url"]
         if not isinstance(url, str) or not re.fullmatch(
             r"https://[a-z0-9.-]+/[a-zA-Z0-9_/-]+", url
@@ -113,6 +125,21 @@ def drafts(servers):
     return result
 
 
+def write_drafts(directory, listings):
+    for listing in listings:
+        name = listing["name"]
+        if not re.fullmatch(r"[a-zA-Z0-9.-]+/[a-zA-Z0-9._-]+", name) or any(
+            part in (".", "..") for part in name.split("/")
+        ):
+            raise ValueError("Use a Registry name of the form namespace/server")
+    # A fresh directory cannot contain stale drafts for newly private services.
+    directory.mkdir()
+    for listing in listings:
+        folder = directory / listing["name"]
+        folder.mkdir(parents=True)
+        (folder / "server.json").write_text(json.dumps(listing, indent=2) + "\n", encoding="utf-8")
+
+
 def unique(pairs):
     record = dict(pairs)
     if len(record) != len(pairs):
@@ -127,7 +154,10 @@ if __name__ == "__main__":
     parser.add_argument(
         "--schema", type=Path, help="Validate each draft against a local Registry schema"
     )
+    parser.add_argument("--output", type=Path, help="Write drafts under a new directory")
     args = parser.parse_args()
+    if args.action == "check-users" and (args.schema or args.output):
+        parser.error("--schema and --output apply only to draft")
     try:
         data = json.load(args.plan, object_pairs_hook=unique)
         if args.action == "check-users":
@@ -146,7 +176,10 @@ if __name__ == "__main__":
                         jsonschema.validate(draft, schema)
                 except (jsonschema.ValidationError, jsonschema.SchemaError) as error:
                     parser.error(error.message)
-            for draft in listings:
-                print(json.dumps(draft))
+            if args.output:
+                write_drafts(args.output, listings)
+            else:
+                for draft in listings:
+                    print(json.dumps(draft))
     except (ValueError, KeyError, TypeError, OSError) as error:
         parser.error(str(error))

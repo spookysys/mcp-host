@@ -127,9 +127,15 @@ Do not expose a backend that needs a local desktop, local file pickers or unveri
 
 ## Prepare listings
 
-Run `python3 host.py draft /etc/mcp-host/site.json --schema server.schema.json` with the Python jsonschema package.
-Use the [Registry schema](https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json).
-Review each selected line. Save it as `server.json` in its own directory.
+Save the [Registry schema](https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json) as `server.schema.json`.
+Install the Python jsonschema package. Choose a new directory for each review to exclude stale listings.
+
+```sh
+python3 host.py draft /etc/mcp-host/site.json --schema server.schema.json --output review
+```
+
+Review each `review/<namespace>/<server>/server.json`.
+Site drafts link to the public card with the connection address and first use instructions.
 Test the listed URL and first use instructions with a fresh account.
 Obtain explicit approval for each publication. Then follow the [Registry guide](https://modelcontextprotocol.io/registry/remote-servers).
 The draft command never submits a listing.

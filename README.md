@@ -53,7 +53,8 @@ Keep administration separate. Never route a request by a user ID supplied by the
 Use one entry for each MCP in a suite. Only an explicit JSON true selects a listing.
 The draft command prints one JSON object per selected entry. Review every field, including the public URL.
 Use a domain and a simple HTTPS path. No URL parameters, credentials or custom ports are supported.
-Save each approved line separately as server.json. Follow the [Registry instructions](https://modelcontextprotocol.io/registry/remote-servers)
+Use [the operator guide](OPERATIONS.md#prepare-listings) to create a separate file for each draft.
+Follow the [Registry instructions](https://modelcontextprotocol.io/registry/remote-servers)
 to validate the schema, prove ownership and publish from the corresponding directory.
 
 These commands do not start a gateway, contact a registry or change the host.

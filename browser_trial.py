@@ -18,6 +18,7 @@ from mcp.shared.auth import OAuthClientInformationFull
 from playwright.async_api import async_playwright
 
 from access import Access
+from host import drafts
 from private_trial import certificate, free_port, serve_site, trial_site
 from trial import client
 
@@ -181,6 +182,11 @@ async def trial(root, binary, tools, suite):
         users = root / "users.json"
         users.write_text(json.dumps(assignments))
         config = trial_site(suite)
+        config["services"]["hello"]["publish"] = True
+        (listing,) = drafts(config)
+        # Keep the published paths and substitute the private HTTPS origin.
+        card = urlsplit(listing["websiteUrl"]).fragment
+        remote = urlsplit(listing["remotes"][0]["url"]).path
         config.update(
             origin=origin,
             issuer=issuer,
@@ -190,7 +196,6 @@ async def trial(root, binary, tools, suite):
             token=issuer + "/token",
             introspection=issuer + "/token/introspection",
         )
-        config["services"]["hello"]["publish"] = True
         access = Access(config, users, root)
         http = await serve_site(stack, root, tools / "caddy", access)
         pw = await stack.enter_async_context(async_playwright())
@@ -205,9 +210,11 @@ async def trial(root, binary, tools, suite):
         config["services"]["hello"]["publish"] = False
         assert "/mcp/hello" not in (await http.get(origin)).text
         config["services"]["hello"]["publish"] = True
-        await page.goto(origin)
-        listed = await page.locator("code").inner_text()
-        assert listed == origin + "/mcp/hello"
+        await page.goto(origin + "/#" + card)
+        article = page.locator("article:target")
+        assert await article.locator("h2").inner_text() == listing["title"]
+        listed = await article.locator("code").inner_text()
+        assert listed == origin + remote
         await page.screenshot(path=tools / "home.png")
         await page.get_by_role("link", name="Configure Hello").click()
         await authorize(page, "one")
