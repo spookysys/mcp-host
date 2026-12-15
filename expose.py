@@ -15,6 +15,8 @@ from aiohttp import WSMsgType, web
 from host import read, services, unique
 from transport import bridge, peer_uid
 
+PROTOCOLS = ("2025-11-25", "2025-06-18")
+
 
 def doors(binary):
     output = subprocess.check_output([binary, "--doors"], text=True, timeout=5)
@@ -28,7 +30,8 @@ def doors(binary):
 
 
 class Session:
-    def __init__(self, reader, writer):
+    def __init__(self, reader, writer, version):
+        self.version = version
         self.reader = reader
         self.writer = writer
         self.lock = asyncio.Lock()
@@ -85,6 +88,9 @@ class Gateway:
         key = request.headers.get("Mcp-Session-Id")
         if key is not None and key not in self.sessions:
             raise web.HTTPNotFound()
+        header = request.headers.get("MCP-Protocol-Version")
+        if key and header is not None and header != self.sessions[key].version:
+            raise web.HTTPBadRequest()
         if request.method == "DELETE":
             if not key:
                 raise web.HTTPBadRequest()
@@ -92,8 +98,6 @@ class Gateway:
             return web.Response(status=204)
         if request.content_type != "application/json":
             raise web.HTTPUnsupportedMediaType()
-        if request.headers.get("MCP-Protocol-Version", "2025-11-25") != "2025-11-25":
-            raise web.HTTPBadRequest()
         try:
             msg = json.loads(await request.read(), object_pairs_hook=unique)
         except (ValueError, RecursionError):
@@ -112,7 +116,8 @@ class Gateway:
                 key
                 or "id" not in msg
                 or not isinstance(params, dict)
-                or params.get("protocolVersion") != "2025-11-25"
+                or params.get("protocolVersion") not in PROTOCOLS
+                or (header is not None and header != params["protocolVersion"])
             ):
                 raise web.HTTPBadRequest()
             # A remote client name cannot prove that the person approved a call.
@@ -127,7 +132,7 @@ class Gateway:
                     if len(self.sessions) >= 64:
                         pair[1].close()
                         raise web.HTTPServiceUnavailable()
-                    self.sessions[key] = Session(*pair)
+                    self.sessions[key] = Session(*pair, params["protocolVersion"])
                 session = self.sessions.get(key)
                 if session is None:
                     raise web.HTTPNotFound()
@@ -145,7 +150,7 @@ class Gateway:
         if first:
             if (
                 isinstance(reply.get("result"), dict)
-                and reply["result"].get("protocolVersion") == "2025-11-25"
+                and reply["result"].get("protocolVersion") == session.version
             ):
                 headers["Mcp-Session-Id"] = key
             else:

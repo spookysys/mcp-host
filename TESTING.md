@@ -41,3 +41,19 @@ timeout -k 5 25 sh keyring_trial.sh
 Before enabling a service, review local file access, external providers and every sensitive action.
 Test that the intended person sees the exact action and can reject it.
 Verify account recovery with the selected provider. Test each supported assistant against the private endpoint.
+
+## Check the Codex client offline
+
+Use the installed Codex app server with an empty profile and a private network namespace.
+The test uses the experimental `mcpServer/tool/call` method. It requires the Linux `ip` command.
+
+```sh
+timeout -k 5 150 unshare --user --map-auto --map-root-user --net sh -ec '
+  ip link set lo up
+  exec python3 private_trial.py "$1" --codex
+' sh "$hello"
+```
+
+Expect `Codex received one, Ada!` and the isolation checks to pass.
+The temporary profile can trigger a warning about helper binaries. This test needs no shell tools from Codex.
+It uses a synthetic bearer token and direct HTTPS. Test provider login and the production proxy separately.

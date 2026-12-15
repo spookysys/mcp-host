@@ -76,6 +76,8 @@ Keep publication separate. Obtain explicit approval before publishing any listin
 The [repeatable trials](TESTING.md) cover the following cases on Linux.
 
 - The independent Python SDK called the default Hello build. Two sessions stayed separate. Admin calls failed on the agent route.
+- The Codex app server requested the June protocol. The gateway now checks the version against each session.
+  Codex called Hello over private HTTPS with a synthetic token. This check uses no model or external account.
 - Caddy served HTTPS on loopback. Two Linux UIDs ran independent gateways and daemons inside a temporary user namespace.
   Synthetic introspection responses let the test change access during a session.
   It checked private files and sockets, revocation, assignment removal and independent restarts.
@@ -103,7 +105,7 @@ Verify the host's login keyring, rollback, access policy and network boundaries.
 The test provider accepts synthetic credentials. It does not verify a production identity.
 A real public listing requires separate approval.
 
-The agent gateway supports JSON replies for protocol 2025-11-25.
+The agent gateway supports JSON replies for protocols 2025-06-18 and 2025-11-25.
 It does not relay server requests or notifications. Do not rely on subscriptions, streaming or the modern build.
 The settings connection uses a separate bidirectional channel.
 Verify each backend's approval behavior, local files and desktop dependencies before enabling it.

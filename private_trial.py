@@ -39,8 +39,11 @@ def free_port():
         return sock.getsockname()[1]
 
 
-async def wait_for(path):
-    for _ in range(250):
+async def wait_for(path, process):
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        if process.returncode is not None:
+            raise RuntimeError(f"{path.name} startup exited with {process.returncode}")
         if path.is_socket():
             return
         await asyncio.sleep(0.02)
@@ -83,6 +86,8 @@ def certificate(root):
             "/CN=localhost",
             "-addext",
             "subjectAltName=IP:127.0.0.1",
+            "-addext",
+            "basicConstraints=critical,CA:FALSE",
             "-keyout",
             key,
             "-out",
@@ -179,7 +184,7 @@ async def accounts(stack, root, binary, suite=None):
             os.chown(path, uid, uid)
         for name in site["services"]:
             process = await stack.enter_async_context(run(root, root / (name + "d"), uid=uid))
-            await wait_for(home / f"mcp-{name}-admin.sock")
+            await wait_for(home / f"mcp-{name}-admin.sock", process)
             if name == "hello":
                 daemons[uid] = process
         gateways[uid] = await start_gateway(stack, root, uid)
@@ -206,7 +211,8 @@ async def setup(stack, root, binary, caddy):
     cert, key = certificate(root)
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     tls.load_cert_chain(cert, key)
-    origin = f"https://127.0.0.1:{free_port()}"
+    port = free_port()
+    origin = f"https://127.0.0.1:{port}"
     resource = origin + "/mcp/hello"
     claims = {}
     issuer = "https://login.example.org"
@@ -229,7 +235,16 @@ async def setup(stack, root, binary, caddy):
     }
     config.update(assets=str(root), authorization=issuer + "/auth", token=issuer + "/token")
     access = Access(config, users, root)
-    http = await serve_site(stack, root, caddy, access)
+    if caddy is None:
+        runner = web.AppRunner(access.application(), access_log=None)
+        await runner.setup()
+        stack.push_async_callback(runner.cleanup)
+        await web.TCPSite(runner, "127.0.0.1", port, ssl_context=tls).start()
+        http = await stack.enter_async_context(
+            httpx.AsyncClient(verify=ssl.create_default_context(cafile=str(cert)), trust_env=False)
+        )
+    else:
+        http = await serve_site(stack, root, caddy, access)
     return http, resource, claims, gateways, daemons, access
 
 
@@ -253,8 +268,77 @@ async def start_gateway(stack, root, uid):
             uid=uid,
         )
     )
-    await wait_for(path)
+    await wait_for(path, proc)
     return proc
+
+
+async def codex_greeting(root, url):
+    if any(name != "lo" for _, name in socket.if_nameindex()):
+        raise RuntimeError("Run the Codex trial with --net and loopback only")
+    home = root / "client"
+    home.mkdir()
+    (home / "config.toml").write_text(f"""
+[mcp_servers.hello]
+url = "{url}"
+bearer_token_env_var = "HELLO_TOKEN"
+""")
+    process = await asyncio.create_subprocess_exec(
+        "codex",
+        "app-server",
+        cwd=home,
+        env={
+            "PATH": os.environ["PATH"],
+            "HOME": str(home),
+            "CODEX_HOME": str(home),
+            "CODEX_CA_CERTIFICATE": str(root / "cert.pem"),
+            "SSL_CERT_FILE": str(root / "cert.pem"),
+            "HELLO_TOKEN": "one",
+        },
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        limit=8 << 20,
+    )
+
+    async def call(number, method, **params):
+        request = {"method": method, "params": params}
+        if number:
+            request["id"] = number
+        process.stdin.write(json.dumps(request).encode() + b"\n")
+        await process.stdin.drain()
+        while number:
+            line = await process.stdout.readline()
+            if not line:
+                raise RuntimeError("Codex stopped")
+            reply = json.loads(line)
+            if reply.get("id") == number:
+                if "error" in reply:
+                    raise RuntimeError(reply["error"])
+                return reply["result"]
+
+    try:
+        await call(
+            1,
+            "initialize",
+            clientInfo={"name": "trial", "version": "1"},
+            capabilities={"experimentalApi": True},
+        )
+        await call(None, "initialized")
+        thread = await call(2, "thread/start", ephemeral=True, cwd=str(home))
+        result = await call(
+            3,
+            "mcpServer/tool/call",
+            threadId=thread["thread"]["id"],
+            server="hello",
+            tool="greet",
+            arguments={"name": "Ada"},
+        )
+        assert result["content"][0]["text"] == "one, Ada!", result
+        print("Codex received one, Ada!")
+    finally:
+        process.stdin.close()
+        if process.returncode is None:
+            process.terminate()
+        await process.wait()
 
 
 async def trial(root, binary, caddy):
@@ -336,6 +420,8 @@ for action in (lambda: open(sys.argv[1]), lambda: socket.socket(socket.AF_UNIX).
                 uid=uid,
             ) as probe:
                 assert await probe.wait() == 0
+        if caddy is None:
+            await codex_greeting(root, url)
         await post("two", call, sessions["one"], 404)
         # The browser trial checks login. Here we exercise a live settings connection across UIDs.
         tokens["page"] = dict(tokens["one"], aud=access.origin + "/settings", scope="settings")
@@ -393,8 +479,8 @@ for action in (lambda: open(sys.argv[1]), lambda: socket.socket(socket.AF_UNIX).
         home = root / "1001" / "private"
         for door in ("mcp-hello.sock", "mcp-hello-admin.sock"):
             (home / door).unlink(missing_ok=True)
-        await stack.enter_async_context(run(root, root / "hellod", uid=1001))
-        await wait_for(home / "mcp-hello-admin.sock")
+        restarted = await stack.enter_async_context(run(root, root / "hellod", uid=1001))
+        await wait_for(home / "mcp-hello-admin.sock", restarted)
         new = (await post("one")).headers["Mcp-Session-Id"]
         assert (await post("one", call, new)).json()["result"]["content"][0][
             "text"
@@ -419,4 +505,5 @@ if __name__ == "__main__":
                 workers(Path(tmp), backend, Path(sys.argv[3]) if len(sys.argv) > 3 else None)
             )
         else:
-            asyncio.run(trial(Path(tmp), backend, Path(sys.argv[2]).resolve()))
+            caddy = None if sys.argv[2] == "--codex" else Path(sys.argv[2]).resolve()
+            asyncio.run(trial(Path(tmp), backend, caddy))

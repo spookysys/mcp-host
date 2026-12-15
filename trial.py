@@ -88,6 +88,18 @@ async def trial(binary, root):
             "params": {"protocolVersion": "2025-11-25"},
         }
         assert (await http.post(url, json=init)).status_code == 502
+        async with daemon(binary, root):
+            for version, other in (("2025-06-18", "2025-11-25"), ("2025-11-25", "2025-06-18")):
+                init["params"]["protocolVersion"] = version
+                response = await http.post(url, json=init)
+                assert response.json()["result"]["protocolVersion"] == version
+                key = response.headers["Mcp-Session-Id"]
+                headers = {"Mcp-Session-Id": key, "MCP-Protocol-Version": other}
+                assert (await http.delete(url, headers=headers)).status_code == 400
+                headers["MCP-Protocol-Version"] = version
+                assert (await http.delete(url, headers=headers)).status_code == 204
+            init["params"]["protocolVersion"] = "unknown"
+            assert (await http.post(url, json=init)).status_code == 400
         async with daemon(binary, root), client(url, http) as (session, _):
             assert (await session.call_tool("greet", {"name": "Ada"})).content[
                 0
