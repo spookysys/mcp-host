@@ -54,9 +54,18 @@ async def client(url, http):
         yield session, session_id()
 
 
-async def trial(binary, root):
+async def check_private_tool(session, name, arguments):
     from mcp.shared.exceptions import McpError
 
+    try:
+        await session.call_tool(name, arguments)
+    except McpError as error:
+        assert "no such tool" in str(error)
+    else:
+        raise AssertionError(f"Admin tool exposed: {name}")
+
+
+async def trial(binary, root):
     token = secrets.token_urlsafe()
     socket = root / doors(binary)["main"]
     headers = {"Authorization": "Bearer " + token}
@@ -74,12 +83,7 @@ async def trial(binary, root):
                     *(c.call_tool("greet", {"name": "Ada"}) for c in (a, b))
                 )
                 assert all(r.content[0].text == "Hello, Ada!" for r in replies)
-                try:
-                    await a.call_tool("set_greeting", {"word": "Oops"})
-                except McpError as error:
-                    assert "no such tool" in str(error)
-                else:
-                    raise AssertionError("Admin tool exposed")
+                await check_private_tool(a, "set_greeting", {"word": "Oops"})
             assert (await http.delete(url, headers={"Mcp-Session-Id": first})).status_code == 404
         init = {
             "jsonrpc": "2.0",

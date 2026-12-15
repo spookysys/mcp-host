@@ -36,6 +36,8 @@ timeout -k 5 25 sh keyring_trial.sh
   It also checks that the chat stylesheet loads and sign-in preserves the selected view.
   The suite run also needs History, Chat and Signal. It refreshes an empty History index.
   Only the first account can find and open the synthetic Signal message in Chat.
+  The trial also requests a different Drive cell update for each account and rejects both in Chrome.
+  Check the two approval screenshots. Each must show only that account's request. No Google account is needed.
   For Hello alone, omit both suite builds and the last argument to `browser_trial.py`.
   It tests the real authorization code flow. The login accepts synthetic credentials. Never deploy that provider configuration.
   Inspect the screenshots under `$tools`. Remove the temporary directory after the checks.

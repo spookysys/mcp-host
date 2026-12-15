@@ -20,7 +20,7 @@ from playwright.async_api import async_playwright
 from access import Access
 from host import drafts, endpoint
 from private_trial import INIT, certificate, free_port, serve_site, trial_site
-from trial import client
+from trial import check_private_tool, client
 
 
 async def stop(process):
@@ -129,9 +129,8 @@ async def assistant(chrome, subject, url, cert, others):
     await page.close()
 
 
-async def check_subscriptions(chrome, page, chat):
+async def check_subscriptions(page, chat, other):
     # All windows use the disposable daemons started by isolated_accounts.
-    other = await chrome.new_page(ignore_https_errors=True)
     await other.goto(chat.url)
     await authorize(other, "two")
     await other.get_by_text("No messages yet.").wait_for()
@@ -154,8 +153,43 @@ async def check_subscriptions(chrome, page, chat):
     await other.get_by_text("No messages yet.").wait_for()
     await other.goto(urljoin(chat.url, "/settings/chat"))
     await search_chat(other, 0)
-    await other.get_by_text("Sign out", exact=True).click()
-    await other.close()
+
+
+async def check_refusals(chrome, page, other, origin, cert, tools):
+    url = endpoint(origin, "gdrive")
+    await other.goto(origin + "/settings/gdrive")
+    await other.get_by_role("tab", name="Drive", selected=True).wait_for()
+    accounts = (("one", page, "Example!A1"), ("two", other, "Example!B2"))
+    async with AsyncExitStack() as stack:
+        sessions = {}
+        for subject, _, _ in accounts:
+            session = await stack.enter_async_context(assistant(chrome, subject, url, cert, ()))
+            names = {tool.name for tool in (await session.list_tools()).tools}
+            assert "update_cell" in names and "decide_approval" not in names
+            await check_private_tool(session, "decide_approval", {"id": 1, "decision": "reject"})
+            sessions[subject] = session
+        async with asyncio.TaskGroup() as group:
+            pending = {}
+            for subject, _, cell in accounts:
+                args = {"spreadsheet_id": "synthetic", "cell": cell, "value": "Trial"}
+                pending[subject] = group.create_task(
+                    sessions[subject].call_tool("update_cell", args)
+                )
+            for _, window, cell in accounts:
+                await window.locator(".approval").get_by_text(cell, exact=False).wait_for()
+            for subject, window, cell in accounts:
+                card = window.locator(".approval")
+                assert await card.count() == 1
+                summary = await card.locator(".asked").inner_text()
+                assert all(field in summary for field in (cell, "synthetic", "Trial")), summary
+                assert not pending[subject].done()
+                note = "Declined by " + subject
+                await card.locator("input").fill(note)
+                await card.screenshot(path=tools / f"approval-{subject}.png")
+                await card.get_by_role("button", name="Reject").click()
+                reply = await pending[subject]
+                assert reply.isError and note in reply.content[0].text
+                await card.wait_for(state="detached")
 
 
 async def search_chat(page, count):
@@ -308,11 +342,15 @@ async def trial(root, binary, tools, suite):
                 == "grid"
             )
             await chat.screenshot(path=tools / "chat.png", full_page=True)
-            await check_subscriptions(chrome, page, chat)
+            other = await chrome.new_page(ignore_https_errors=True)
+            await check_subscriptions(page, chat, other)
             await chat.close()
             await page.get_by_role("tab", name="Drive").click()
             await page.get_by_role("link", name="the Google Cloud console").wait_for()
             await page.screenshot(path=tools / "drive.png")
+            await check_refusals(chrome, page, other, origin, cert, tools)
+            await other.get_by_text("Sign out", exact=True).click()
+            await other.close()
             for path in ("botparty/main", "chat/ingest"):
                 assert (
                     await page.evaluate("path => fetch('/wire/' + path).then(r => r.status)", path)

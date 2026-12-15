@@ -110,6 +110,8 @@ The [repeatable trials](TESTING.md) cover the following cases on Linux.
   The host rejected requests for the Botparty main connection and the private Chat import connection.
 - Botparty, Drive, Signal and Chat ran with synthetic data.
   Drive waited for an enforced decision and honored refusal despite a client name that claimed local confirmation.
+  In Chrome, two accounts reviewed simultaneous cell updates. Each saw its own cell, the spreadsheet ID and the proposed value.
+  Rejecting one left the other pending. Each assistant received its own rejection note. Neither assistant could list or call the admin decision tool.
   An isolated GNOME keyring retained a synthetic secret across sessions.
   Reinstalling the same binaries preserved a setting and the searchable Chat index.
 - Two selected services passed the Registry schema. The output directory excluded the private service. The trials do not publish or create external accounts.
@@ -127,6 +129,11 @@ The settings connection uses a separate bidirectional channel.
 Verify each backend's approval behavior, local files and desktop dependencies before enabling it.
 A private Botparty installation needs the daemon alone. Its adjacent desktop helper tried to start during the trial.
 Check the installation layout again if native delivery changes.
+
+The shared approval card names the gateway as the requesting client. It cannot identify a particular assistant.
+In the framework's `mcps/libs/src/consent.rs`, "Allow 15 min" covers the whole permission group across that user's connections.
+The button in `ui/libs/consent.ts` does not explain that scope. Verify that people understand which actions and assistants the grant covers.
+The browser trial tests refusal only.
 
 Keep these suite pages private until the following checks pass.
 
