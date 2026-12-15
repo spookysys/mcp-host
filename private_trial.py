@@ -19,6 +19,7 @@ from aiohttp import ClientSession, WSMsgType, web
 from aiohttp.test_utils import TestServer, make_mocked_request
 
 from access import Access
+from host import drafts
 from suite_trial import import_history
 from transport import GatewayConnector
 from trial import initialize, local
@@ -216,6 +217,25 @@ async def workers(root, binary, suite):
         await asyncio.to_thread(sys.stdin.read)
 
 
+async def check_directory(config, users, root):
+    hello = dict(config["services"]["hello"], settings=False, publish=True)
+    hidden = dict(hello, title="Private service", publish=False)
+    site = dict(config, origin="https://mcp.example.org", services={"hello": hello, "hidden": hidden})
+    (listing,) = drafts(site)
+    access = Access(site, users, root)
+    async with TestServer(access.application()) as server, ClientSession() as http:
+        async with http.get(server.make_url("/")) as reply:
+            assert reply.status == 200
+            body = await reply.text()
+            assert f'id="{listing["websiteUrl"].split("#")[1]}"' in body
+            assert listing["remotes"][0]["url"] in body
+            assert "Private service" not in body and "/mcp/hidden" not in body
+            assert "/login" not in body and "Configure" not in body
+        for path, status in (("/site.css", 200), ("/settings/hello", 404), ("/login", 404)):
+            async with http.get(server.make_url(path), allow_redirects=False) as reply:
+                assert reply.status == status
+
+
 async def setup(stack, root, binary, caddy):
     gateways, daemons = await accounts(stack, root, binary)
     users = root / "users.json"
@@ -255,6 +275,7 @@ async def setup(stack, root, binary, caddy):
         "services": json.loads((HERE / "site.example.json").read_text())["services"],
         "introspection": f"https://127.0.0.1:{server.port}/introspect",
     }
+    await check_directory(config, users, root)
     config.update(
         assets=str(root),
         authorization=issuer + "/auth",

@@ -59,23 +59,33 @@ class Settings:
         self.doors = {name: settings_doors(access.services[name]) for name in self.pages}
         self.sessions = {}
         self.flows = {}
+        self.sign_in = "assets" in config
+        if not self.sign_in:
+            return
         for key in ("authorization", "token"):
             if not config[key].startswith("https://"):
                 raise ValueError("Use HTTPS for sign-in")
 
     @staticmethod
-    def check_page(folder):
-        styles = [folder / "style.css"]
-        if (folder / "main.css").exists():
-            styles.append(folder / "main.css")
+    def check_page(folder=None):
         shell = Path(__file__).parent
-        for path in (shell / "wire.js", shell / "site.css", folder / "main.js", *styles):
+        files = [shell / "site.css"]
+        styles = []
+        if folder is not None:
+            styles.append(folder / "style.css")
+            if (folder / "main.css").exists():
+                styles.append(folder / "main.css")
+            files.extend((shell / "wire.js", folder / "main.js", *styles))
+        for path in files:
             if not path.is_file() or not os.access(path, os.R_OK) or not path.stat().st_size:
                 raise OSError(f"Missing, unreadable or empty settings file: {path}")
         return styles
 
     def routes(self, app):
         app.router.add_get("/", self.home)
+        app.router.add_get("/site.css", self.static)
+        if not self.sign_in:
+            return
         app.router.add_get("/login", self.login)
         app.router.add_get("/callback", self.finish)
         app.router.add_post("/logout", self.logout)
@@ -84,7 +94,6 @@ class Settings:
         app.router.add_get("/wire/{service}", self.wire)
         app.router.add_get("/wire/{service}/{door:main}", self.wire)
         app.router.add_get(r"/assets/{service}/{file:main\.js|style\.css|main\.css}", self.asset)
-        app.router.add_get("/site.css", self.static)
         app.router.add_get("/wire.js", self.static)
 
     async def static(self, request):
@@ -121,7 +130,9 @@ class Settings:
 <p>{escape(info["description"])}</p><p>Add this address to your assistant. Sign in and review the permissions it requests.</p>
 <code>{url}</code><p>{escape(info["first_use"])}</p>
 {link}</article>""")
-        account = SIGN_OUT if signed_in else '<a href="/login">Sign in to see your services</a>'
+        account = ""
+        if self.sign_in:
+            account = SIGN_OUT if signed_in else '<a href="/login">Sign in to see your services</a>'
         return page(
             '<main class="services"><h1>My services</h1>' + account + "".join(cards) + "</main>"
         )

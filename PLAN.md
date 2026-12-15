@@ -86,7 +86,9 @@ The [repeatable trials](TESTING.md) cover the following cases on Linux.
   It returned 403 because a 401 can trigger a new login and a repeat of the original request.
   Signing out during the provider exchange canceled the pending login. A fresh login succeeded.
 - Chrome used the framework's Hello bundle and a development OAuth provider.
-  Each draft links to its service card. Chrome checked the directory on desktop and at 360 pixels.
+  Each site draft links to its service card, even when the site has no settings bundle.
+  A separate HTTP trial checked the public card, private service exclusion and absence of browser sign-in without a bundle.
+  Chrome checked both directories at 360 pixels and the signed-in site on desktop.
   Canceling sign-in discarded the pending request. A retry returned to the selected settings page.
   Two accounts used fresh SDK clients to authorize Hello and Chat separately from the listed URLs.
   Only the first account saw its changed greeting and the synthetic message. Each other service rejected the token.

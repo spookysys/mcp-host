@@ -44,7 +44,8 @@ class Access:
                 raise ValueError("Use HTTPS")
         if "assets" not in config and any(info["settings"] for info in self.services.values()):
             raise ValueError("Supply the assets directory for the selected settings pages")
-        self.settings = Settings(self, config) if "assets" in config else None
+        directory = "assets" in config or any(info["publish"] for info in self.services.values())
+        self.settings = Settings(self, config) if directory else None
         if not any(issuer == self.issuer for issuer, _ in assignments(users)):
             raise ValueError("No account uses the configured issuer")
 
@@ -180,6 +181,8 @@ if __name__ == "__main__":
         access = Access(read(args.config), args.users, args.sockets)
         if args.check:
             if access.settings:
+                if not access.settings.pages:
+                    access.settings.check_page()
                 for folder in sorted(set(access.settings.pages.values())):
                     access.settings.check_page(folder)
                     print(folder)

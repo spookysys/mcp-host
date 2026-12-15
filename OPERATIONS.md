@@ -39,6 +39,13 @@ Keep private configuration in `/etc/mcp-host`. Keep secrets out of the checkout 
    Run `python3 host.py check-users /etc/mcp-host/users.json`.
    Verify the actual accounts and permissions separately.
 
+### Offer services without a settings page
+
+Set `settings` to `false` for every service. Omit `assets`, `authorization` and `token` to disable browser sign-in.
+Skip the callback and settings resource registration. Keep the confidential client for token introspection and register each agent resource.
+The directory shows only services with `publish: true`. If none qualify, the site serves no directory.
+Keep `site.css` beside `settings.py` for the directory. Skip the Bun build.
+
 ### Keycloak example for Hello
 
 Use the realm issuer and the endpoints from its OpenID Connect discovery document.
