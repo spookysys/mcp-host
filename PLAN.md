@@ -81,7 +81,13 @@ The [repeatable trials](TESTING.md) cover the following cases on Linux.
   It checked private files and sockets, revocation, assignment removal and independent restarts.
 - Chrome used the framework's Hello bundle and a development OAuth provider.
   The trial covered a directory listing, sign-in, permission review, a settings change, an agent call, recovery and sign-out.
-  The two-user trial checked that a settings change affected only the intended person.
+  Two fresh SDK clients discovered authorization from the listed URL. Only the first account saw its changed greeting.
+  The same Hello page also changed the greeting through a private local Cockpit session.
+- A private systemd manager tested Hello installation, activation, a modern backend upgrade and rollback.
+  The modern backend answered `server/discover` locally. The gateway still uses the default protocol.
+  An upgrade from the older socket template to one with `RemoveOnStop=yes` removed both paths on uninstall.
+- Essentials uses one page for several services. The host now groups selected admin connections by page name.
+  Chrome opened Botparty and switched to Drive. Only the selected tabs appeared.
 - Botparty, Drive, Signal and Chat ran with synthetic data.
   Drive waited for an enforced decision and honored refusal despite a client name that claimed local confirmation.
   An isolated GNOME keyring retained a synthetic secret across sessions.
@@ -101,6 +107,14 @@ The settings connection uses a separate bidirectional channel.
 Verify each backend's approval behavior, local files and desktop dependencies before enabling it.
 A private Botparty installation needs the daemon alone. Its adjacent desktop helper tried to start during the trial.
 Check the installation layout again if native delivery changes.
+
+Keep these suite pages private until the following checks pass.
+
+- Botparty opens `index.html?chat=1` relative to the settings URL. This points to a missing page.
+  Verify that the chat opens and reconnects through the signed-in route.
+- Drive asks the user to register a desktop OAuth client. Verify provider sign-in without developer setup on the user's device.
+- Comms and History include views that request a non-admin connection.
+  Verify each view with the hosted adapter. Keep private doors closed.
 
 Revocation prevents new calls. A call already sent can still complete.
 Browser sessions live in one access process. Restarting it requires a new sign-in.

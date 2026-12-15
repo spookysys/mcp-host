@@ -1,10 +1,12 @@
 const name = location.pathname.split("/").pop();
+const services = document.querySelector("script[data-services]").dataset.services.split(" ");
+if (services.length > 1 && !location.hash) history.replaceState(null, "", "#" + name);
 globalThis.mcpPageHost = {
     clientInfo: { name: "hosted-settings", version: "1" },
-    available: (backend, door) => backend === name && door === "admin",
+    available: (backend, door) => services.includes(backend) && door === "admin",
     async openDoor(backend, door) {
         if (!this.available(backend, door)) throw Error("Settings unavailable");
-        const ws = new WebSocket("/wire/" + name);
+        const ws = new WebSocket("/wire/" + backend);
         await new Promise((resolve, reject) => {
             ws.onopen = resolve;
             ws.onerror = () => reject(Error("Cannot connect. Reload to sign in again."));

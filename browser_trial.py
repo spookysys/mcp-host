@@ -1,24 +1,25 @@
 """Run a private browser trial with a local OAuth provider and Caddy."""
 
 import asyncio
-import base64
-import hashlib
 import json
 import os
 import secrets
 import shutil
+import ssl
 import sys
 import tempfile
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, urlsplit
 
+import httpx
+from mcp.client.auth import OAuthClientProvider
+from mcp.shared.auth import OAuthClientInformationFull
 from playwright.async_api import async_playwright
 
 from access import Access
-from expose import application, endpoints
-from private_trial import INIT, certificate, free_port, serve, serve_site
-from trial import daemon
+from private_trial import certificate, free_port, serve_site, trial_site
+from trial import client
 
 
 async def stop(process):
@@ -27,15 +28,101 @@ async def stop(process):
     await process.wait()
 
 
-async def authorize(page, url):
-    await page.goto(url)
-    await page.locator("[name=login]").fill("one")
+@asynccontextmanager
+async def isolated_accounts(binary, root, issuer, suite):
+    process = await asyncio.create_subprocess_exec(
+        "unshare",
+        "--user",
+        "--map-auto",
+        "--map-root-user",
+        sys.executable,
+        "-B",
+        Path(__file__).with_name("private_trial.py"),
+        binary,
+        "--workers",
+        *suite,
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+    )
+    try:
+        location = await process.stdout.readline()
+        if not location:
+            raise RuntimeError("The isolated workers did not start")
+        folder = Path(location.decode().strip())
+        users = []
+        for subject, account in (("one", "1001"), ("two", "1002")):
+            directory = folder / account
+            uid = directory.stat().st_uid
+            (root / str(uid)).symlink_to(directory)
+            users.append({"issuer": issuer, "subject": subject, "uid": uid})
+        yield users
+    finally:
+        process.stdin.close()
+        if await process.wait():
+            raise RuntimeError("Worker process failed")
+
+
+async def authorize(page, subject):
+    await page.locator("[name=login]").fill(subject)
     await page.locator("[name=password]").fill(secrets.token_urlsafe())
     await page.locator("button[type=submit]").click()
     await page.get_by_text("Continue", exact=True).click()
 
 
-async def trial(root, binary, tools):
+class Assistant:
+    """One fresh profile for a registered public client."""
+
+    def __init__(self, callback):
+        self.info = OAuthClientInformationFull(
+            client_id="assistant",
+            token_endpoint_auth_method="none",
+            redirect_uris=[callback],
+            scope="mcp",
+        )
+        self.tokens = None
+
+    async def get_tokens(self):
+        return self.tokens
+
+    async def set_tokens(self, tokens):
+        self.tokens = tokens
+
+    async def get_client_info(self):
+        return self.info
+
+    async def set_client_info(self, info):
+        raise AssertionError("Unexpected client registration")
+
+
+async def greet(chrome, subject, url, callback, cert):
+    page = await chrome.new_page(ignore_https_errors=True)
+    profile = Assistant(callback)
+
+    async def login(address):
+        await page.goto(address)
+        await authorize(page, subject)
+
+    async def result():
+        await page.wait_for_url(callback + "?*")
+        query = parse_qs(urlsplit(page.url).query)
+        return query["code"][0], query["state"][0]
+
+    auth = OAuthClientProvider(url, profile.info, profile, login, result)
+    async with (
+        httpx.AsyncClient(
+            auth=auth,
+            verify=ssl.create_default_context(cafile=str(cert)),
+            trust_env=False,
+            timeout=30,
+        ) as http,
+        client(url, http) as (session, _),
+    ):
+        reply = await session.call_tool("greet", {"name": "Ada"})
+    await page.close()
+    return reply.content[0].text
+
+
+async def trial(root, binary, tools, suite):
     async with AsyncExitStack() as stack:
 
         async def launch(*args):
@@ -61,16 +148,12 @@ async def trial(root, binary, tools):
         (root / "node_modules").symlink_to(tools / "node_modules")
         provider = await launch("node", "provider.mjs", issuer, origin, cert, key)
         assert await provider.stdout.readline() == b"ready\n"
-        await stack.enter_async_context(daemon(binary, root))
-        uid = os.getuid()
-        folder = root / str(uid)
-        folder.mkdir()
-        await serve(
-            stack, application(endpoints([binary], root), proxy_uid=uid), folder / "gateway.sock"
+        assignments = await stack.enter_async_context(
+            isolated_accounts(binary, root, issuer, suite)
         )
         users = root / "users.json"
-        users.write_text(json.dumps([{"issuer": issuer, "subject": "one", "uid": uid}]))
-        config = json.loads(Path(__file__).with_name("site.example.json").read_text())
+        users.write_text(json.dumps(assignments))
+        config = trial_site(suite)
         config.update(
             origin=origin,
             issuer=issuer,
@@ -97,9 +180,11 @@ async def trial(root, binary, tools):
         assert "/mcp/hello" not in (await http.get(origin)).text
         config["services"]["hello"]["publish"] = True
         await page.goto(origin)
-        assert await page.locator("code").inner_text() == origin + "/mcp/hello"
+        listed = await page.locator("code").inner_text()
+        assert listed == origin + "/mcp/hello"
         await page.screenshot(path=tools / "home.png")
-        await authorize(page, origin + "/settings/hello")
+        await page.get_by_role("link", name="Configure Hello").click()
+        await authorize(page, "one")
         await page.wait_for_url(origin + "/settings/hello")
         await page.locator("summary").first.wait_for()
         await page.screenshot(path=tools / "settings.png")
@@ -110,47 +195,23 @@ async def trial(root, binary, tools):
         await page.get_by_text("the greeting is now", exact=False).wait_for()
         await page.screenshot(path=tools / "configured.png")
 
-        agent = await chrome.new_page(ignore_https_errors=True)
-        agent.set_default_timeout(10000)
-        verifier = secrets.token_urlsafe(48)
-        challenge = (
-            base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest())
-            .decode()
-            .rstrip("=")
-        )
-        data = {
-            "client_id": "trial",
-            "redirect_uri": origin + "/agent-callback",
-            "resource": origin + "/mcp/hello",
-        }
-        query = urlencode(
-            dict(
-                data,
-                response_type="code",
-                scope="mcp",
-                code_challenge=challenge,
-                code_challenge_method="S256",
+        if suite:
+            await page.goto(origin)
+            await page.get_by_role("link", name="Configure Botparty").click()
+            await page.get_by_role("tab", name="Botparty", selected=True).wait_for()
+            assert await page.get_by_role("tab").count() == 2
+            await page.get_by_role("tabpanel").locator("button").first.wait_for()
+            await page.screenshot(path=tools / "botparty.png")
+            await page.get_by_role("tab", name="Drive").click()
+            await page.get_by_role("link", name="the Google Cloud console").wait_for()
+            await page.screenshot(path=tools / "drive.png")
+            await page.goto(origin + "/settings/hello")
+            await page.locator("summary").first.wait_for()
+
+        for subject, expected in (("one", "Welcome, Ada!"), ("two", "Hello, Ada!")):
+            assert (
+                await greet(chrome, subject, listed, origin + "/agent-callback", cert) == expected
             )
-        )
-        await authorize(agent, issuer + "/auth?" + query)
-        await agent.wait_for_url(origin + "/agent-callback?*")
-        code = parse_qs(urlsplit(agent.url).query)["code"][0]
-        response = await http.post(
-            config["token"],
-            auth=("trial", os.environ["MCP_CLIENT_SECRET"]),
-            data=dict(data, code=code, code_verifier=verifier, grant_type="authorization_code"),
-        )
-        headers = {"Authorization": "Bearer " + response.json()["access_token"]}
-        response = await http.post(data["resource"], json=INIT, headers=headers)
-        headers["Mcp-Session-Id"] = response.headers["Mcp-Session-Id"]
-        msg = {
-            "jsonrpc": "2.0",
-            "id": 2,
-            "method": "tools/call",
-            "params": {"name": "greet", "arguments": {"name": "Ada"}},
-        }
-        response = await http.post(data["resource"], json=msg, headers=headers)
-        assert response.json()["result"]["content"][0]["text"] == "Welcome, Ada!"
         # Expire the site session while the page is open. The provider grant is still valid.
         access.settings.sessions.clear()
         await page.reload()
@@ -165,4 +226,6 @@ async def trial(root, binary, tools):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
-        asyncio.run(trial(Path(tmp), Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()))
+        asyncio.run(
+            trial(Path(tmp), Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), sys.argv[3:])
+        )

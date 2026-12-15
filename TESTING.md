@@ -17,7 +17,8 @@ Use a host with subordinate UID and GID ranges and the util-linux `unshare` comm
 
 ```sh
 timeout -k 5 90 unshare --user --map-auto --map-root-user python3 private_trial.py "$hello" "$tools/caddy"
-timeout -k 5 90 python3 browser_trial.py "$hello" "$tools"
+XDG_DATA_HOME="$tools" bun ../mcp-essentials/ui/build.ts essentials
+timeout -k 5 240 uv run --no-project --with 'mcp>=1.20,<2' --with aiohttp --with playwright python browser_trial.py "$hello" "$tools" ~/.local/libexec/mcp
 timeout -k 5 45 uv run --no-project --with 'mcp>=1.20,<2' --with aiohttp python suite_trial.py ~/.local/libexec/mcp
 timeout -k 5 25 sh keyring_trial.sh
 ```
@@ -25,6 +26,9 @@ timeout -k 5 25 sh keyring_trial.sh
 - The namespace trial uses two real Linux UIDs and synthetic token responses.
   It checks isolation, denial, revocation, backend failure and restarts. It needs no permanent accounts.
 - The browser trial uses Caddy, a local OAuth provider, a development login and a temporary certificate.
+  Two independent SDK clients start at the listed URL. Each signs in through Chrome with a separate account.
+  Check that only the first greeting changes. The shared Essentials page must show only Botparty and Drive.
+  For Hello alone, omit the Essentials build and the last argument to `browser_trial.py`.
   It tests the real authorization code flow. The login accepts synthetic credentials. Never deploy that provider configuration.
   Inspect the screenshots under `$tools`. Remove the temporary directory after the checks.
 - The suite trial needs the default builds of Botparty, Drive, Chat and Signal.

@@ -28,6 +28,18 @@ def read(path):
     return json.loads(Path(path).read_text(encoding="utf-8"), object_pairs_hook=unique)
 
 
+NAME = re.compile(r"[a-zA-Z0-9_-]+")
+
+
+def settings_page(name, info):
+    page = info["settings"]
+    if isinstance(page, bool):
+        return name if page else None
+    if isinstance(page, str) and NAME.fullmatch(page):
+        return page
+    raise ValueError("Set settings to true, false or a page name")
+
+
 def services(site):
     entries = site["services"]
     if not isinstance(entries, dict) or not entries:
@@ -41,15 +53,16 @@ def services(site):
     ):
         raise ValueError("Use an HTTPS origin without a path")
     for name, info in entries.items():
-        if not re.fullmatch(r"[a-zA-Z0-9_-]+", name):
+        if not NAME.fullmatch(name):
             raise ValueError("Invalid service name")
         if not all(
             isinstance(info[k], str) and info[k].strip()
             for k in ("title", "description", "first_use")
         ):
             raise ValueError("Supply the listing and first use instructions")
-        if type(info["settings"]) is not bool or type(info["publish"]) is not bool:
-            raise ValueError("Set settings and publish to true or false")
+        settings_page(name, info)
+        if type(info["publish"]) is not bool:
+            raise ValueError("Set publish to true or false")
     return entries
 
 

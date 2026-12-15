@@ -14,7 +14,10 @@ Keep private configuration in `/etc/mcp-host`. Keep secrets out of the checkout 
    Set the public HTTPS origin and the provider URLs. Use the provider's metadata.
 2. Add one entry under `services` per selected backend. Use the backend name as the key.
    Signed-in users see the suite. Only `publish: true` selects a public directory card and a Registry draft.
-   Enable settings only after reviewing the admin tools and the page.
+   Set `settings` to `false` until you review the admin tools and the page.
+   Use `true` for a page with the backend name. For a shared page, give each participating backend the same page name.
+   For example, `"settings": "essentials"` loads files from `assets/essentials`.
+   The page can discover the selected admin connections. Each connection requires separate server validation.
 3. Register a confidential OAuth client with the provider. Use the site's `/callback` as its exact redirect URI.
    Enable authorization code with S256 PKCE and HTTP Basic client authentication.
    Give this client introspection access. Keep its secret in the access service's private environment as `MCP_CLIENT_SECRET`.
@@ -99,6 +102,7 @@ Do not expose a backend that needs a local desktop, local file pickers or unveri
   Follow the application's recovery instructions for any data migration.
 - To retire a site, remove HTTPS routing and revoke the clients. Stop the access service and gateways.
   Run `cargo xtask uninstall <server>` only for backends that are no longer needed.
+  Verify that the units and their socket paths are gone. Older installers can leave inactive sockets behind.
   Keep user data until its owner authorizes deletion.
 
 ## Prepare listings

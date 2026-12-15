@@ -11,6 +11,7 @@ from urllib.parse import urlencode
 
 from aiohttp import ClientError, ClientSession, WSMsgType, web
 
+from host import settings_page
 from transport import GatewayConnector, bridge
 
 COOKIE = "__Host-settings"
@@ -42,6 +43,11 @@ class Settings:
         self.config = config
         self.resource = access.origin + "/settings"
         self.callback = access.origin + "/callback"
+        self.pages = {
+            name: settings_page(name, info)
+            for name, info in access.services.items()
+            if info["settings"]
+        }
         self.sessions = {}
         self.flows = {}
         for key in ("authorization", "token"):
@@ -64,7 +70,7 @@ class Settings:
 
     def service(self, request):
         name = request.match_info["service"]
-        if not self.access.services.get(name, {}).get("settings"):
+        if name not in self.pages:
             raise web.HTTPNotFound()
         return name
 
@@ -73,7 +79,7 @@ class Settings:
         if not await self.account(request):
             raise web.HTTPForbidden()
         return web.FileResponse(
-            Path(self.config["assets"]) / name / request.match_info["file"],
+            Path(self.config["assets"]) / self.pages[name] / request.match_info["file"],
             headers={"Cache-Control": "private, no-store"},
         )
 
@@ -86,7 +92,7 @@ class Settings:
             url = escape(self.access.origin) + "/mcp/" + name
             link = (
                 f'<a href="/settings/{name}">Configure {escape(info["title"])}</a>'
-                if info["settings"]
+                if name in self.pages
                 else ""
             )
             cards.append(f"""<article><h2>{escape(info["title"])}</h2>
@@ -104,7 +110,7 @@ class Settings:
 
     async def login(self, request):
         name = request.query.get("service")
-        if name is not None and not self.access.services.get(name, {}).get("settings"):
+        if name is not None and name not in self.pages:
             raise web.HTTPNotFound()
         now = time.monotonic()
         self.flows = {k: v for k, v in self.flows.items() if v[0] > now}
@@ -203,11 +209,14 @@ class Settings:
         name = self.service(request)
         if not await self.account(request):
             raise web.HTTPFound("/login?service=" + name)
+        members = " ".join(
+            k for k, page_name in self.pages.items() if page_name == self.pages[name]
+        )
         return page(
             """<nav><a href="/">My services</a>
 <form method="post" action="/logout"><button>Sign out</button></form></nav>""",
             f"""<link rel="stylesheet" href="/assets/{name}/style.css">
-<script type="module" src="/wire.js"></script>""",
+<script type="module" src="/wire.js" data-services="{members}"></script>""",
         )
 
     async def wire(self, request):

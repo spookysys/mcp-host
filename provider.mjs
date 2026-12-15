@@ -8,17 +8,21 @@ const provider = new Provider(issuer, {
     clients: [{
         client_id: "trial",
         client_secret: process.env.MCP_CLIENT_SECRET,
-        redirect_uris: [origin + "/callback", origin + "/agent-callback"],
+        redirect_uris: [origin + "/callback"],
         token_endpoint_auth_method: "client_secret_basic",
+    }, {
+        client_id: "assistant",
+        redirect_uris: [origin + "/agent-callback"],
+        token_endpoint_auth_method: "none",
     }],
     cookies: { keys: [process.env.MCP_CLIENT_SECRET] },
     features: {
-        introspection: { enabled: true, allowedPolicy: () => true },
+        introspection: { enabled: true, allowedPolicy: (ctx, client) => client.clientId === "trial" },
         resourceIndicators: {
             enabled: true,
-            getResourceServerInfo(ctx, resource) {
-                if (resource === origin + "/settings") return { scope: "settings", audience: resource };
-                if (resource === origin + "/mcp/hello") return { scope: "mcp", audience: resource };
+            getResourceServerInfo(ctx, resource, client) {
+                if (client.clientId === "trial" && resource === origin + "/settings") return { scope: "settings", audience: resource };
+                if (client.clientId === "assistant" && resource === origin + "/mcp/hello") return { scope: "mcp", audience: resource };
                 throw Error("Unknown service");
             },
         },

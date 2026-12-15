@@ -70,9 +70,12 @@ class Checks(unittest.TestCase):
         self.assertNotIn("issuer", listing)
         self.assertNotIn("assets", listing)
         self.assertNotIn("settings", listing)
-        site["services"]["hello"]["settings"] = 1
-        with self.assertRaises(ValueError):
-            drafts(site)
+        site["services"]["hello"]["settings"] = "suite"
+        self.assertEqual(drafts(site), [listing])
+        for invalid in (1, "", "../other", "two pages"):
+            site["services"]["hello"]["settings"] = invalid
+            with self.subTest(settings=invalid), self.assertRaises(ValueError):
+                drafts(site)
 
     def test_private_service_does_not_need_registry_metadata(self):
         site = json.loads(Path("site.example.json").read_text())

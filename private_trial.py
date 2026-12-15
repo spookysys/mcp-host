@@ -50,7 +50,7 @@ async def wait_for(path):
 @asynccontextmanager
 async def run(root, *command, uid=None):
     home = root / str(uid) / "private" if uid else root
-    env = {"PATH": os.defpath, "HOME": str(home), "XDG_RUNTIME_DIR": str(home)}
+    env = {"PATH": str(root) + ":" + os.defpath, "HOME": str(home), "XDG_RUNTIME_DIR": str(home)}
     process = await asyncio.create_subprocess_exec(
         *command,
         cwd=root,
@@ -138,18 +138,34 @@ async def serve_site(stack, root, caddy, access):
     return http
 
 
-async def setup(stack, root, binary, caddy):
-    print("Starting isolated daemons", flush=True)
+def trial_site(suite):
+    site = json.loads((HERE / "site.example.json").read_text())
+    if suite:
+        for name, title in (("gdrive", "Drive"), ("botparty", "Botparty")):
+            site["services"][name] = {
+                "title": title,
+                "description": "Private trial",
+                "first_use": "Review your settings.",
+                "settings": "essentials",
+                "publish": False,
+            }
+    return site
+
+
+async def accounts(stack, root, binary, suite=None):
     root.chmod(0o755)
     os.umask(0o077)
     for file in ("host.py", "expose.py", "transport.py"):
         shutil.copy(HERE / file, root)
         (root / file).chmod(0o644)
-    hello = root / "hellod"
-    shutil.copy(binary, hello)
-    hello.chmod(0o755)
-    users = root / "users.json"
-    shutil.copy(HERE / "users.example.json", users)
+    site = trial_site(suite)
+    (root / "secret-tool").symlink_to("/usr/bin/false")
+    for name in site["services"]:
+        target = root / (name + "d")
+        shutil.copy(binary if name == "hello" else suite / target.name, target)
+        target.chmod(0o755)
+    (root / "site.json").write_text(json.dumps(site))
+    (root / "site.json").chmod(0o644)
     gateways = {}
     daemons = {}
     for uid in (1001, 1002):
@@ -161,10 +177,32 @@ async def setup(stack, root, binary, caddy):
         (home / "data").write_text(str(uid))
         for path in (folder, home, home / "data"):
             os.chown(path, uid, uid)
-        daemons[uid] = await stack.enter_async_context(run(root, hello, uid=uid))
-        await wait_for(home / "mcp-hello-admin.sock")
+        for name in site["services"]:
+            process = await stack.enter_async_context(run(root, root / (name + "d"), uid=uid))
+            await wait_for(home / f"mcp-{name}-admin.sock")
+            if name == "hello":
+                daemons[uid] = process
         gateways[uid] = await start_gateway(stack, root, uid)
 
+    return gateways, daemons
+
+
+async def workers(root, binary, suite):
+    # Chrome runs outside the namespace. Only the access service needs the gateway sockets.
+    async with AsyncExitStack() as stack:
+        gateways, _ = await accounts(stack, root, binary, suite)
+        for uid in gateways:
+            path = root / str(uid) / "gateway.sock"
+            os.chown(path, uid, 0)
+            path.chmod(0o660)
+        print(root, flush=True)
+        await asyncio.to_thread(sys.stdin.read)
+
+
+async def setup(stack, root, binary, caddy):
+    gateways, daemons = await accounts(stack, root, binary)
+    users = root / "users.json"
+    shutil.copy(HERE / "users.example.json", users)
     cert, key = certificate(root)
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     tls.load_cert_chain(cert, key)
@@ -208,7 +246,10 @@ async def start_gateway(stack, root, uid):
             path,
             "--proxy-uid",
             "0",
-            root / "hellod",
+            "--site",
+            root / "site.json",
+            "--bin-dir",
+            root,
             uid=uid,
         )
     )
@@ -252,9 +293,8 @@ async def trial(root, binary, caddy):
             "method": "tools/call",
             "params": {"name": "greet", "arguments": {"name": "Ada"}},
         }
-        sessions = {}
-        for uid, sub in ((1001, "one"), (1002, "two")):
-            home = root / str(uid) / "private"
+
+        async def set_greeting(home, word):
             reader, writer = await asyncio.open_unix_connection(home / "mcp-hello-admin.sock")
             for msg in (
                 INIT,
@@ -262,13 +302,18 @@ async def trial(root, binary, caddy):
                     "jsonrpc": "2.0",
                     "id": 2,
                     "method": "tools/call",
-                    "params": {"name": "set_greeting", "arguments": {"word": sub}},
+                    "params": {"name": "set_greeting", "arguments": {"word": word}},
                 },
             ):
                 writer.write(json.dumps(msg).encode() + b"\n")
                 assert "result" in json.loads(await reader.readline())
             writer.close()
             await writer.wait_closed()
+
+        sessions = {}
+        for uid, sub in ((1001, "one"), (1002, "two")):
+            home = root / str(uid) / "private"
+            await set_greeting(home, sub)
             sessions[sub] = (await post(sub)).headers["Mcp-Session-Id"]
             response = await post(sub, call, sessions[sub])
             assert response.json()["result"]["content"][0]["text"] == sub + ", Ada!"
@@ -354,6 +399,9 @@ for action in (lambda: open(sys.argv[1]), lambda: socket.socket(socket.AF_UNIX).
         assert (await post("one", call, new)).json()["result"]["content"][0][
             "text"
         ] == "Hello, Ada!"
+        await set_greeting(home, "Restored")
+        result = await post("one", call, new)
+        assert result.json()["result"]["content"][0]["text"] == "Restored, Ada!"
         assert (home / "data").read_text() == "1001"
         assert (await post("two", call, sessions["two"])).json()["result"]["content"][0][
             "text"
@@ -365,4 +413,10 @@ if __name__ == "__main__":
     if os.getuid() != 0 or Path("/proc/self/uid_map").read_text().split()[1] == "0":
         sys.exit("Run in a user namespace with --map-auto --map-root-user")
     with tempfile.TemporaryDirectory() as tmp:
-        asyncio.run(trial(Path(tmp), Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()))
+        backend = Path(sys.argv[1]).resolve()
+        if sys.argv[2] == "--workers":
+            asyncio.run(
+                workers(Path(tmp), backend, Path(sys.argv[3]) if len(sys.argv) > 3 else None)
+            )
+        else:
+            asyncio.run(trial(Path(tmp), backend, Path(sys.argv[2]).resolve()))
