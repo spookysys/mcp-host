@@ -97,7 +97,9 @@ The [repeatable trials](TESTING.md) cover the following cases on Linux.
 - Essentials uses one page for several services. The host now groups selected admin connections by page name.
   Chrome opened Botparty and switched to Drive. Only the selected tabs appeared.
   Each page has its own directory so relative links stay with the selected service.
-  The Botparty chat window opened and reconnected after reload.
+  Sign-in returned the second account directly to its empty chat window.
+  Two windows on the first account received the same update. Closing one left the other subscribed.
+  The second account still had an empty room after reload.
 - Botparty, Drive, Signal and Chat ran with synthetic data.
   Drive waited for an enforced decision and honored refusal despite a client name that claimed local confirmation.
   An isolated GNOME keyring retained a synthetic secret across sessions.

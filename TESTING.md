@@ -28,7 +28,8 @@ timeout -k 5 25 sh keyring_trial.sh
 - The browser trial uses Caddy, a local OAuth provider, a development login and a temporary certificate.
   Two independent SDK clients start at the listed URL. Each signs in through Chrome with a separate account.
   Check that only the first greeting changes. The shared Essentials page must show only Botparty and Drive.
-  Check the chat window after reload. The application stylesheet must load.
+  The trial sends two messages inside a temporary Botparty room. It checks subscription updates, independent close and isolation.
+  It also checks that the chat stylesheet loads and sign-in preserves the selected view.
   For Hello alone, omit the Essentials build and the last argument to `browser_trial.py`.
   It tests the real authorization code flow. The login accepts synthetic credentials. Never deploy that provider configuration.
   Inspect the screenshots under `$tools`. Remove the temporary directory after the checks.

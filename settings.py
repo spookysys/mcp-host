@@ -22,6 +22,11 @@ def cookie(reply, name, value, seconds):
     reply.set_cookie(name, value, max_age=seconds, secure=True, httponly=True, samesite="Lax")
 
 
+def page_url(name, query=None):
+    path = f"/settings/{name}/index.html"
+    return path + "?" + urlencode(list(query.items())) if query else path
+
+
 def page(body, assets=""):
     return web.Response(
         content_type="text/html",
@@ -92,7 +97,7 @@ class Settings:
                 continue
             url = escape(self.access.origin) + "/mcp/" + name
             link = (
-                f'<a href="/settings/{name}/index.html">Configure {escape(info["title"])}</a>'
+                f'<a href="{page_url(name)}">Configure {escape(info["title"])}</a>'
                 if name in self.pages
                 else ""
             )
@@ -113,6 +118,10 @@ class Settings:
         name = request.query.get("service")
         if name is not None and name not in self.pages:
             raise web.HTTPNotFound()
+        destination = page_url(name) if name else "/"
+        return self.start_login(request, destination)
+
+    def start_login(self, request, destination):
         now = time.monotonic()
         self.flows = {k: v for k, v in self.flows.items() if v[0] > now}
         if len(self.flows) >= 1024:
@@ -125,7 +134,7 @@ class Settings:
             .rstrip("=")
         )
         self.flows.pop(request.cookies.get(FLOW), None)
-        self.flows[state] = (now + 300, verifier, name)
+        self.flows[state] = (now + 300, verifier, destination)
         query = urlencode(
             {
                 "response_type": "code",
@@ -149,11 +158,11 @@ class Settings:
         flow = self.flows.get(state)
         if not flow or flow[0] < time.monotonic() or "code" not in request.query:
             return self.recover()
-        until, verifier, name = flow
+        until, verifier, destination = flow
         if not verifier:
             return self.recover()
         # Consume the verifier once. Sign-out can still cancel the pending exchange.
-        self.flows[state] = (until, None, name)
+        self.flows[state] = (until, None, destination)
         data = {
             "grant_type": "authorization_code",
             "code": request.query["code"],
@@ -180,7 +189,7 @@ class Settings:
         key = secrets.token_urlsafe()
         self.sessions.pop(request.cookies.get(COOKIE), None)
         self.sessions[key] = (now + 3600, token, uid)
-        reply = web.HTTPFound(f"/settings/{name}/index.html" if name else "/")
+        reply = web.HTTPFound(destination)
         cookie(reply, COOKIE, key, 3600)
         cookie(reply, FLOW, "", 0)
         raise reply
@@ -216,12 +225,12 @@ class Settings:
         raise reply
 
     async def redirect(self, request):
-        raise web.HTTPFound(f"/settings/{self.service(request)}/index.html")
+        raise web.HTTPFound(page_url(self.service(request), request.query))
 
     async def view(self, request):
         name = self.service(request)
         if not await self.account(request):
-            raise web.HTTPFound("/login?service=" + name)
+            return self.start_login(request, page_url(name, request.query))
         members = " ".join(
             k for k, page_name in self.pages.items() if page_name == self.pages[name]
         )

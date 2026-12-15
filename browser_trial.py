@@ -122,6 +122,33 @@ async def greet(chrome, subject, url, callback, cert):
     return reply.content[0].text
 
 
+async def check_subscriptions(chrome, page, chat):
+    # All windows use the disposable daemons started by isolated_accounts.
+    other = await chrome.new_page(ignore_https_errors=True)
+    await other.goto(chat.url)
+    await authorize(other, "two")
+    await other.get_by_text("No messages yet.").wait_for()
+
+    async with page.expect_popup() as popup:
+        await page.get_by_role("link", name="Open in new tab").click()
+    mirror = await popup.value
+    await mirror.get_by_text("0 agents connected").wait_for()
+
+    async def send(message):
+        await chat.get_by_label("Message as Human").fill(message)
+        await chat.get_by_role("button", name="Send to room").click()
+        await chat.get_by_text(message).wait_for()
+
+    await send("First update")
+    await mirror.get_by_text("First update").wait_for()
+    await mirror.close()
+    await send("After close")
+    await other.reload()
+    await other.get_by_text("No messages yet.").wait_for()
+    await other.get_by_text("Sign out", exact=True).click()
+    await other.close()
+
+
 async def trial(root, binary, tools, suite):
     async with AsyncExitStack() as stack:
 
@@ -212,6 +239,7 @@ async def trial(root, binary, tools, suite):
                 == "grid"
             )
             await chat.screenshot(path=tools / "chat.png", full_page=True)
+            await check_subscriptions(chrome, page, chat)
             await chat.close()
             await page.get_by_role("tab", name="Drive").click()
             await page.get_by_role("link", name="the Google Cloud console").wait_for()
