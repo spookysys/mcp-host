@@ -43,7 +43,11 @@ timeout -k 5 25 sh keyring_trial.sh
   Reload must restore search without showing other channels or shell commands.
   Only the first account can find and open the synthetic Signal message in Chat.
   The trial also requests a different Drive cell update for each account and rejects both in Chrome.
-  Check the two approval screenshots. Each must show only that account's request. No Google account is needed.
+  Check the two approval screenshots. Each must show only that account's request.
+  The trial runs the daemons in a separate network namespace without external access.
+  Approved updates must reach the missing OAuth client error. No Google account is needed.
+  Check that a one-time approval excludes the next call. A temporary grant must work across connections for the same account.
+  A different permission group and another account must still wait for approval.
   For Hello alone, omit both suite builds and the last argument to `browser_trial.py`.
   It tests the real authorization code flow. The login accepts synthetic credentials. Never deploy that provider configuration.
   Inspect the screenshots under `$tools`. Remove the temporary directory after the checks.

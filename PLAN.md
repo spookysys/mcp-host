@@ -120,6 +120,9 @@ The [repeatable trials](TESTING.md) cover the following cases on Linux.
   Drive waited for an enforced decision and honored refusal despite a client name that claimed local confirmation.
   In Chrome, two accounts reviewed simultaneous cell updates. Each saw its own cell, the spreadsheet ID and the proposed value.
   Rejecting one left the other pending. Each assistant received its own rejection note. Neither assistant could list or call the admin decision tool.
+  A one-time approval left the next write pending. A temporary grant covered a fresh assistant session for the same account.
+  A file restore in another permission group and a write by the second account still required separate decisions.
+  The approved calls reached the Drive credential check. The isolated daemons had no external network or Google credentials.
   An isolated GNOME keyring retained a synthetic secret across sessions.
   Reinstalling the same binaries preserved a setting and the searchable Chat index.
 - Two selected services passed the Registry schema. The output directory excluded the private service.
@@ -143,8 +146,8 @@ Check the installation layout again if native delivery changes.
 The shared approval card names the gateway as the requesting client. It cannot identify a particular assistant.
 In the framework's `mcps/libs/src/consent.rs`, "Allow 15 min" covers the whole permission group across that user's connections.
 Check that the deployed card names the group and explains that all assistants share the grant.
-Chrome showed this notice to both synthetic accounts. The trial did not grant access or test user comprehension.
-The browser trial tests refusal only. It depends on a backend that waits for the decision.
+Chrome showed this notice to both synthetic accounts. The trial did not measure grant expiry or test user comprehension.
+These checks depend on a backend that waits for the decision.
 If a backend delegates confirmation to the assistant, verify that the intended assistant actually asks before it acts.
 A marker in the tool list cannot establish that the assistant asked. Keep unverified actions private.
 
