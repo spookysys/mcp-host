@@ -139,7 +139,8 @@ Check the installation layout again if native delivery changes.
 
 The shared approval card names the gateway as the requesting client. It cannot identify a particular assistant.
 In the framework's `mcps/libs/src/consent.rs`, "Allow 15 min" covers the whole permission group across that user's connections.
-The button in `ui/libs/consent.ts` does not explain that scope. Verify that people understand which actions and assistants the grant covers.
+Check that the deployed card names the group and explains that all assistants share the grant.
+Chrome showed this notice to both synthetic accounts. The trial did not grant access or test user comprehension.
 The browser trial tests refusal only. It depends on a backend that waits for the decision.
 If a backend delegates confirmation to the assistant, verify that the intended assistant actually asks before it acts.
 A marker in the tool list cannot establish that the assistant asked. Keep unverified actions private.

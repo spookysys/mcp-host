@@ -10,6 +10,9 @@ npm install --prefix "$tools" --no-audit --ignore-scripts oidc-provider@9.16.1
 XDG_DATA_HOME="$tools" bun ../mcp-daemon/ui/build.ts hello
 ```
 
+For hosted Chat, use a Comms page that can search through the main connection alone (tested at `36e5a2a`).
+The framework page at `ac138f9` explains the scope of temporary approvals. Check the rendered card before use.
+
 Put a verified [Caddy binary](https://caddyserver.com/download) at `$tools/caddy`.
 Use Python 3.11 or later with aiohttp, httpx and Playwright. Install Chrome and OpenSSL.
 The namespace trial also needs these Python libraries in the system installation for its worker processes, except Playwright.
