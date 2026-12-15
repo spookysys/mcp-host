@@ -156,74 +156,29 @@ async def check_subscriptions(page, chat, other):
     await search_chat(other, 0)
 
 
-async def check_approvals(chrome, page, other, origin, cert, tools):
+async def check_permissions(chrome, page, origin, cert):
     url = endpoint(origin, "gdrive")
-    await other.goto(origin + "/settings/gdrive")
-    await other.get_by_role("tab", name="Drive", selected=True).wait_for()
 
-    def update(session, cell):
-        args = {"spreadsheet_id": "synthetic", "cell": cell, "value": "Trial"}
-        return session.call_tool("update_cell", args)
+    async def offered(subject):
+        async with assistant(chrome, subject, url, cert, ()) as session:
+            tools = {tool.name: tool for tool in (await session.list_tools()).tools}
+            assert "offer_tools" not in tools
+            await check_private_tool(session, "offer_tools", {"preset": "read_only"})
+            return tools
 
-    def reached_drive(reply):
-        # The isolated daemon has no Google credentials or external network.
-        assert reply.isError and "no OAuth client" in reply.content[0].text, reply
+    async def apply(label):
+        await page.get_by_role("button", name=label, exact=True).click()
+        await page.get_by_text(f"Applied {label}.", exact=True).wait_for()
 
-    async def reject(window, request, target, note, screenshot=None):
-        card = window.locator(".approval")
-        await card.get_by_text(target, exact=False).wait_for()
-        assert await card.count() == 1 and not request.done()
-        await card.locator("input").fill(note)
-        if screenshot:
-            summary = await card.locator(".asked").inner_text()
-            assert all(field in summary for field in (target, "synthetic", "Trial")), summary
-            await card.screenshot(path=screenshot)
-        await card.get_by_role("button", name="Reject").click()
-        reply = await request
-        assert reply.isError and note in reply.content[0].text
-        await card.wait_for(state="detached")
-
-    accounts = (("one", page, "Example!A1"), ("two", other, "Example!B2"))
-    async with AsyncExitStack() as stack:
-        sessions = {}
-        for subject, _, _ in accounts:
-            session = await stack.enter_async_context(assistant(chrome, subject, url, cert, ()))
-            names = {tool.name for tool in (await session.list_tools()).tools}
-            assert "update_cell" in names and "decide_approval" not in names
-            await check_private_tool(session, "decide_approval", {"id": 1, "decision": "reject"})
-            sessions[subject] = session
-        async with asyncio.TaskGroup() as group:
-            pending = {}
-            for subject, _, cell in accounts:
-                pending[subject] = group.create_task(update(sessions[subject], cell))
-            for _, window, cell in accounts:
-                await window.locator(".approval").get_by_text(cell, exact=False).wait_for()
-            for subject, window, cell in accounts:
-                await reject(
-                    window, pending[subject], cell, "Declined by " + subject,
-                    tools / f"approval-{subject}.png",
-                )
-
-            # A single approval must leave the next request waiting.
-            for cell, decision in (("Example!C3", "Approve once"), ("Example!D4", "Allow 15 min")):
-                request = group.create_task(update(sessions["one"], cell))
-                card = page.locator(".approval")
-                await card.get_by_text(cell, exact=False).wait_for()
-                assert not request.done()
-                await card.get_by_role("button", name=decision).click()
-                reached_drive(await request)
-                await card.wait_for(state="detached")
-
-            # The temporary grant follows the account across assistant connections.
-            async with assistant(chrome, "one", url, cert, ()) as fresh:
-                reached_drive(await update(fresh, "Example!E5"))
-            # Neither a different account nor a different permission group inherits it.
-            restore = group.create_task(
-                sessions["one"].call_tool("restore_file", {"file_id": "synthetic-file"})
-            )
-            write = group.create_task(update(sessions["two"], "Example!F6"))
-            await reject(page, restore, "synthetic-file", "Different group")
-            await reject(other, write, "Example!F6", "Different account")
+    await apply("Read-only")
+    limited = await offered("one")
+    assert limited and "update_cell" not in limited
+    original = await offered("two")
+    write = original["update_cell"].model_dump(by_alias=True)
+    assert write["_meta"]["anthropic/requiresUserInteraction"] is True
+    assert "exact action" in write["description"]
+    await apply("Safe default")
+    assert await offered("one") == original
 
 
 async def search_chat(page, count):
@@ -386,7 +341,7 @@ async def trial(root, binary, tools, suite):
             await page.get_by_role("tab", name="Drive").click()
             await page.get_by_role("link", name="the Google Cloud console").wait_for()
             await page.screenshot(path=tools / "drive.png")
-            await check_approvals(chrome, page, other, origin, cert, tools)
+            await check_permissions(chrome, page, origin, cert)
             await other.get_by_text("Sign out", exact=True).click()
             await other.close()
             for path in ("botparty/main", "chat/ingest", "chat"):
@@ -456,7 +411,7 @@ async def trial(root, binary, tools, suite):
         await page.get_by_text("Sign out", exact=True).click()
         await page.wait_for_url(origin + "/")
         assert not access.settings.sessions
-        print("Browser sign-in, recovery, consent, settings, assistant calls and sign-out passed.")
+        print("Browser sign-in, recovery, permissions, settings, assistant calls and sign-out passed.")
 
 
 if __name__ == "__main__":

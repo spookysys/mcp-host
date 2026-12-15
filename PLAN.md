@@ -59,7 +59,9 @@ Repeat the deployment and check that settings survive an update.
 
 Test an independent Essentials service and a cooperating Comms pair with synthetic data.
 Check secrets after a headless restart, file access and private communication between daemons.
-Verify that sensitive actions require real approval. A client name cannot prove consent.
+Verify that the assistant obtains consent before sensitive actions. A client name cannot prove consent.
+Keep the decision in the client or agent. A second prompt in server settings would take people out of their conversation.
+Preserve tool visibility, action instructions and confirmation metadata through the gateway.
 Keep unsupported services private until these checks pass.
 
 ## 5. Prepare distribution
@@ -123,12 +125,9 @@ The [repeatable trials](TESTING.md) cover the following cases on Linux.
   Chrome recovered from a simulated disconnect with Reload. The page omitted unselected tabs and local setup instructions.
 - Botparty, Drive, Signal and Chat ran with synthetic data.
   Drive returned the same tool list locally and through the gateway, including its confirmation marker and consent text.
-  Drive waited for an enforced decision and honored refusal despite a client name that claimed local confirmation.
-  In Chrome, two accounts reviewed simultaneous cell updates. Each saw its own cell, the spreadsheet ID and the proposed value.
-  Rejecting one left the other pending. Each assistant received its own rejection note. Neither assistant could list or call the admin decision tool.
-  A one-time approval left the next write pending. A temporary grant covered a fresh assistant session for the same account.
-  A file restore in another permission group and a write by the second account still required separate decisions.
-  The approved calls reached the Drive credential check. The isolated daemons had no external network or Google credentials.
+  In Chrome, Read-only hid the cell update tool from one account. The second account kept its original tools.
+  Safe default restored the first account's tools. Neither assistant could list or call the tool that changes permissions.
+  The daemons had no external network or Google credentials. No Drive action ran.
   An isolated GNOME keyring retained a synthetic secret across sessions.
   Reinstalling the same binaries preserved a setting and the searchable Chat index.
 - Two selected services passed the Registry schema. The output directory excluded the private service.
@@ -145,17 +144,13 @@ A real public listing requires separate approval.
 The agent gateway supports JSON replies for protocols 2025-06-18 and 2025-11-25.
 It does not relay server requests or notifications. Do not rely on subscriptions, streaming or the modern build.
 The settings connection uses a separate bidirectional channel.
-Verify each backend's approval behavior, local files and desktop dependencies before enabling it.
+Check local files and desktop dependencies before enabling a backend.
 A private Botparty installation needs the daemon alone. Its adjacent desktop helper tried to start during the trial.
 Check the installation layout again if native delivery changes.
 
-The shared approval card names the gateway as the requesting client. It cannot identify a particular assistant.
-In the framework's `mcps/libs/src/consent.rs`, "Allow 15 min" covers the whole permission group across that user's connections.
-Check that the deployed card names the group and explains that all assistants share the grant.
-Chrome showed this notice to both synthetic accounts. The trial did not measure grant expiry or test user comprehension.
-These checks depend on a backend that waits for the decision.
-If a backend delegates confirmation to the assistant, verify that the intended assistant actually asks before it acts.
-A marker in the tool list cannot establish that the assistant asked. Keep unverified actions private.
+The installed Drive build still includes server-side confirmation. Retest with the client-side consent build before deployment.
+The SDK trial proves discovery and visibility. It does not show that an assistant asked the person.
+Check [action consent](OPERATIONS.md#check-action-consent) with each intended assistant.
 
 Keep these suite pages private until the following checks pass.
 

@@ -1,7 +1,6 @@
 """Use synthetic Botparty and Signal data with the installed suite binaries."""
 
 import asyncio
-import json
 import secrets
 import shutil
 import sys
@@ -16,39 +15,16 @@ from expose import application, endpoints
 from trial import client, daemon, initialize, local
 
 
-async def consent(root, server, http):
-    admin = root / "mcp-gdrive-admin.sock"
+async def check_discovery(root, server, http):
     url = str(server.make_url("/mcp/gdrive"))
-    init = initialize(name="claude-code")
+    init = initialize()
     headers = {"Mcp-Session-Id": (await http.post(url, json=init)).headers["Mcp-Session-Id"]}
     listing = {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}
     remote = (await http.post(url, headers=headers, json=listing)).json()["result"]
     direct = await local(root / "mcp-gdrive.sock", "tools/list", {})
     assert remote == direct
-    write = next(tool for tool in remote["tools"] if tool["name"] == "update_cell")
-    assert write["_meta"]["anthropic/requiresUserInteraction"] is True
-    assert "exact action" in write["description"]
-    args = {"spreadsheet_id": "synthetic", "cell": "Example!A1", "value": "Trial"}
-    call = {
-        "jsonrpc": "2.0",
-        "id": 3,
-        "method": "tools/call",
-        "params": {"name": "update_cell", "arguments": args},
-    }
-    async with asyncio.TaskGroup() as group:
-        pending = group.create_task(http.post(url, headers=headers, json=call))
-        for _ in range(60):
-            result = await local(admin, "resources/read", {"uri": "mcp://status"})
-            requests = json.loads(result["contents"][0]["text"]).get("pending_approvals", [])
-            if requests:
-                break
-            assert not pending.done(), "The daemon did not wait for approval"
-            await asyncio.sleep(0.05)
-        assert len(requests) == 1 and "Example!A1" in requests[0]["summary"]
-        decision = {"id": requests[0]["id"], "decision": "reject", "note": "Trial refusal"}
-        await local(admin, "tools/call", {"name": "decide_approval", "arguments": decision})
-    reply = pending.result().json()["result"]
-    assert reply["isError"] and "Trial refusal" in reply["content"][0]["text"]
+    names = {tool["name"] for tool in remote["tools"]}
+    assert "upload_file" not in names and "update_cell" in names
     await http.delete(url, headers=headers)
 
 
@@ -113,10 +89,7 @@ async def trial(root, binaries):
                         {"name": "offer_tools", "arguments": {"uploading": "hidden"}},
                     )
                     assert not result["isError"]
-                async with client(str(server.make_url("/mcp/gdrive")), http) as (drive, _):
-                    names = {tool.name for tool in (await drive.list_tools()).tools}
-                    assert "upload_file" not in names and "update_cell" in names
-                await consent(root, server, http)
+                await check_discovery(root, server, http)
                 if not iteration:
                     await stack.enter_async_context(daemon(root / "chat_signald", root))
                     await import_history(root)
@@ -138,7 +111,7 @@ async def trial(root, binaries):
                         await http.post(str(server.make_url(path)), json=initialize())
                     ).status_code == 404
         print(
-            "Enforced refusal, Botparty, Signal import, Chat search, restart and private routes passed."
+            "Drive discovery, Botparty, Signal import, Chat search, restart and private routes passed."
         )
 
 

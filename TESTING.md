@@ -11,7 +11,6 @@ XDG_DATA_HOME="$tools" bun ../mcp-daemon/ui/build.ts hello
 ```
 
 For hosted Chat, use a Comms page that can search through the main connection alone (tested at `36e5a2a`).
-The framework page at `ac138f9` explains the scope of temporary approvals. Check the rendered card before use.
 
 Put a verified [Caddy binary](https://caddyserver.com/download) at `$tools/caddy`.
 Use Python 3.11 or later with aiohttp, httpx and Playwright. Install Chrome and OpenSSL.
@@ -42,23 +41,22 @@ timeout -k 5 25 sh keyring_trial.sh
   Chrome opens an unavailable channel link. A simulated disconnect interrupts the initial Chat request.
   Reload must restore search without showing other channels or shell commands.
   Only the first account can find and open the synthetic Signal message in Chat.
-  The trial also requests a different Drive cell update for each account and rejects both in Chrome.
-  Check the two approval screenshots. Each must show only that account's request.
   The trial runs the daemons in a separate network namespace without external access.
-  Approved updates must reach the missing OAuth client error. No Google account is needed.
-  Check that a one-time approval excludes the next call. A temporary grant must work across connections for the same account.
-  A different permission group and another account must still wait for approval.
+  Drive needs no Google account. Chrome sets Read-only on one account and restores Safe default.
+  Fresh SDK sessions check the offered tools, the cell update instructions and the confirmation marker.
   For Hello alone, omit both suite builds and the last argument to `browser_trial.py`.
   It tests the real authorization code flow. The login accepts synthetic credentials. Never deploy that provider configuration.
   Inspect the screenshots under `$tools`. Remove the temporary directory after the checks.
 - The suite trial needs the default builds of Botparty, Drive, Chat and Signal.
   It copies binaries without desktop helpers. It uses isolated storage and an empty keyring.
-  It checks an enforced refusal, private Signal import, search after restart and the Botparty roster.
+  It compares local and hosted Drive tool lists. It checks private Signal import, search after restart and the Botparty roster.
 - The keyring trial needs GNOME Keyring, secret-tool, gdbus and dbus-run-session.
   It unlocks a disposable keyring twice. Check the actual host's login and unlock policy separately.
 
 Before enabling a service, review local file access, external providers and every sensitive action.
-Test that the intended person sees the exact action and can reject it.
+Verify [action consent](OPERATIONS.md#check-action-consent) with a synthetic request. A refusal must stop the call.
+For messages, show the exact text, recipients, channel and attachments before asking for a single explicit yes.
+Only explicit blanket consent within its stated scope can replace that step.
 Verify account recovery with the selected provider. Test each supported assistant against the private endpoint.
 
 ## Check the installed sockets

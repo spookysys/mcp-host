@@ -117,7 +117,7 @@ class Access:
                 reply = await self.relay(request, uid, body)
                 if not reply.body:
                     return reply
-                # A call can wait for approval. Do not invite a login or retry after it ran.
+                # Do not invite a login or retry after the call ran.
                 try:
                     if await self.identity(token, resource, "mcp") == uid:
                         return reply

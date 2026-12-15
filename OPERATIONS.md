@@ -118,7 +118,7 @@ It checks each selected page once, including shared pages. It opens no listener 
 Verify provider credentials, socket access and the rendered pages in the running trial.
 
 Point Caddy at the listener. Keep request logs free of credentials, cookies and authorization codes.
-Allow enough time for a person to decide a pending action. Do not retry failed tool calls automatically.
+Do not retry failed tool calls automatically.
 
 ```caddyfile
 mcp.example.org {
@@ -129,7 +129,14 @@ mcp.example.org {
 Test the private site before enabling external access. Check the directory, settings, sign-out and a tool call.
 Test denial with a second identity. Verify the [socket permissions](TESTING.md#check-the-installed-sockets) after each restart.
 Use only the default protocol build and request-response tools.
-Do not expose a backend that needs a local desktop, local file pickers or unverified approvals.
+Keep services private if they need a desktop or a local file picker.
+
+### Check action consent
+
+The client or agent obtains consent before it calls a tool. Sign-in grants access to the service.
+The gateway preserves the tools, instructions and confirmation metadata that the backend offers.
+The host has no separate confirmation screen. A client that ignores the metadata still needs to follow the instructions.
+Test refusal with each intended assistant. If it proceeds without consent, keep the affected tools private.
 
 ## Operate and recover
 
