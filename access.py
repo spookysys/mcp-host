@@ -101,17 +101,18 @@ class Access:
         if "Origin" in request.headers:
             raise web.HTTPForbidden()
         auth = request.headers.getall("Authorization", [])
-        uid = None
         if len(auth) == 1 and auth[0].startswith("Bearer "):
+            # A grant can expire or be revoked while the request body arrives.
+            body = await request.read()
             uid = await self.identity(auth[0][7:], resource, "mcp")
-        if not uid:
-            meta = self.origin + "/.well-known/oauth-protected-resource" + request.path
-            raise web.HTTPUnauthorized(
-                headers={"WWW-Authenticate": f'Bearer resource_metadata="{meta}"'}
-            )
-        return await self.relay(request, uid)
+            if uid:
+                return await self.relay(request, uid, body)
+        meta = self.origin + "/.well-known/oauth-protected-resource" + request.path
+        raise web.HTTPUnauthorized(
+            headers={"WWW-Authenticate": f'Bearer resource_metadata="{meta}"'}
+        )
 
-    async def relay(self, request, uid):
+    async def relay(self, request, uid, body):
         name = request.match_info["service"]
         headers = {
             k: request.headers[k]
@@ -126,7 +127,7 @@ class Access:
                 gateway.request(
                     request.method,
                     "http://localhost/mcp/" + name,
-                    data=await request.read(),
+                    data=body,
                     headers=headers,
                     allow_redirects=False,
                 ) as reply,

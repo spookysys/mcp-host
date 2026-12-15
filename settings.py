@@ -124,6 +124,7 @@ class Settings:
             .decode()
             .rstrip("=")
         )
+        self.flows.pop(request.cookies.get(FLOW), None)
         self.flows[state] = (now + 300, verifier, name)
         query = urlencode(
             {
@@ -145,10 +146,14 @@ class Settings:
         state = request.cookies.get(FLOW)
         if not state or request.query.get("state") != state:
             raise web.HTTPForbidden()
-        flow = self.flows.pop(state, None)
+        flow = self.flows.get(state)
         if not flow or flow[0] < time.monotonic() or "code" not in request.query:
             return self.recover()
-        _, verifier, name = flow
+        until, verifier, name = flow
+        if not verifier:
+            return self.recover()
+        # Consume the verifier once. Sign-out can still cancel the pending exchange.
+        self.flows[state] = (until, None, name)
         data = {
             "grant_type": "authorization_code",
             "code": request.query["code"],
@@ -166,9 +171,11 @@ class Settings:
             uid = await self.access.identity(token, self.resource, "settings")
         except (ClientError, OSError, KeyError, TypeError, ValueError):
             return self.recover()
-        if not uid:
-            return self.recover()
+        finally:
+            pending = self.flows.pop(state, None)
         now = time.monotonic()
+        if not pending or until <= now or not uid:
+            return self.recover()
         self.sessions = {k: v for k, v in self.sessions.items() if v[0] > now}
         key = secrets.token_urlsafe()
         self.sessions.pop(request.cookies.get(COOKIE), None)
@@ -190,8 +197,8 @@ class Settings:
         if session:
             until, token, uid = session
             if (
-                until > time.monotonic()
-                and await self.access.identity(token, self.resource, "settings") == uid
+                await self.access.identity(token, self.resource, "settings") == uid
+                and until > time.monotonic()
                 and key in self.sessions
             ):
                 return uid
@@ -202,7 +209,9 @@ class Settings:
         if request.headers.get("Origin") != self.access.origin:
             raise web.HTTPForbidden()
         self.sessions.pop(request.cookies.get(COOKIE), None)
+        self.flows.pop(request.cookies.get(FLOW), None)
         reply = web.HTTPSeeOther("/")
+        cookie(reply, FLOW, "", 0)
         cookie(reply, COOKIE, "", 0)
         raise reply
 

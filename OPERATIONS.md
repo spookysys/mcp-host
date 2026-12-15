@@ -92,8 +92,10 @@ Do not expose a backend that needs a local desktop, local file pickers or unveri
 - Check `cargo xtask status` in the suite checkout and the service manager's logs.
   A 401 means the client needs valid access. A 503 can indicate a provider or assignment problem.
   For a 502, check the gateway, sockets and backend. Check the outcome before repeating a write.
-- To revoke access, revoke the grant at the provider or remove the assignment atomically.
-  An empty assignment list fails closed. Requests already sent can finish.
+- To suspend access, remove the assignment atomically. An empty assignment list fails closed.
+  Restoring the assignment can restore access with an existing valid token.
+  For permanent revocation, revoke the grants at the provider too. Verify that old tokens fail introspection.
+  Restart the affected gateway to discard its MCP sessions. Requests already sent can finish.
   End active processes before reassigning an account. Never reuse another person's data directory.
 - For an update, back up application data and configuration privately. Prepare the new release and run the checks.
   Repeat the backend installation. Switch the active release and restart the gateways and access service.

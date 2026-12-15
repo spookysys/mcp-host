@@ -16,7 +16,7 @@ from pathlib import Path
 
 import httpx
 from aiohttp import ClientSession, WSMsgType, web
-from aiohttp.test_utils import TestServer
+from aiohttp.test_utils import TestServer, make_mocked_request
 
 from access import Access
 
@@ -221,7 +221,14 @@ async def setup(stack, root, binary, caddy):
         token = (await request.post())["token"]
         return web.json_response(claims.get(token, {"active": False}))
 
+    async def exchange(request):
+        if (await request.post())["code"] == "cancel":
+            logout = await http.post(origin + "/logout", headers={"Origin": origin})
+            assert logout.status_code == 303
+        return web.json_response({"access_token": "page"})
+
     provider = web.Application()
+    provider.router.add_post("/token", exchange)
     provider.router.add_post("/introspect", introspect)
     server = TestServer(provider)
     await server.start_server(ssl=tls)
@@ -233,7 +240,11 @@ async def setup(stack, root, binary, caddy):
         "services": json.loads((HERE / "site.example.json").read_text())["services"],
         "introspection": f"https://127.0.0.1:{server.port}/introspect",
     }
-    config.update(assets=str(root), authorization=issuer + "/auth", token=issuer + "/token")
+    config.update(
+        assets=str(root),
+        authorization=issuer + "/auth",
+        token=f"https://127.0.0.1:{server.port}/token",
+    )
     access = Access(config, users, root)
     if caddy is None:
         runner = web.AppRunner(access.application(), access_log=None)
@@ -368,6 +379,27 @@ async def trial(root, binary, caddy):
             )
             return response
 
+        # Simulate the last bytes arriving after revocation, with real token introspection.
+        pending = make_mocked_request(
+            "POST",
+            "/mcp/hello",
+            headers={"Authorization": "Bearer one"},
+            match_info={"service": "hello"},
+        )
+
+        async def finish_upload():
+            tokens["one"]["active"] = False
+            return json.dumps(INIT).encode()
+
+        pending.read = finish_upload
+        try:
+            await access.agent(pending)
+        except web.HTTPUnauthorized:
+            pass
+        else:
+            raise AssertionError("Forwarded a request after revocation")
+        tokens["one"]["active"] = True
+
         print("Verifying access", flush=True)
         for user in ("", "unknown", "expired", "wrong", "invalid"):
             await post(user, status=401)
@@ -425,8 +457,16 @@ for action in (lambda: open(sys.argv[1]), lambda: socket.socket(socket.AF_UNIX).
         await post("two", call, sessions["one"], 404)
         # The browser trial checks login. Here we exercise a live settings connection across UIDs.
         tokens["page"] = dict(tokens["one"], aud=access.origin + "/settings", scope="settings")
-        key = secrets.token_urlsafe()
-        access.settings.sessions[key] = (time.monotonic() + 60, "page", 1001)
+        for code in ("cancel", "success"):
+            login = await http.get(access.origin + "/login")
+            state = login.cookies["__Host-login"]
+            reply = await http.get(
+                access.origin + "/callback", params={"state": state, "code": code}
+            )
+            assert state not in access.settings.flows
+            if code == "cancel":
+                assert not access.settings.sessions and "__Host-settings" not in reply.cookies
+        key = reply.cookies["__Host-settings"]
         await post("page", status=401)
         async with (
             ClientSession(cookies={"__Host-settings": key}) as browser,
@@ -459,6 +499,7 @@ for action in (lambda: open(sys.argv[1]), lambda: socket.socket(socket.AF_UNIX).
         await post("one", call, sessions["one"], 401)
         await post("two", call, sessions["two"])
         users.write_text(original)
+        await post("one", call, sessions["one"])
         tokens["one"]["active"] = False
         await post("one", call, sessions["one"], 401)
         await post("two", call, sessions["two"])

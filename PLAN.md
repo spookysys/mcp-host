@@ -81,6 +81,8 @@ The [repeatable trials](TESTING.md) cover the following cases on Linux.
 - Caddy served HTTPS on loopback. Two Linux UIDs ran independent gateways and daemons inside a temporary user namespace.
   Synthetic introspection responses let the test change access during a session.
   It checked private files and sockets, revocation, assignment removal and independent restarts.
+  A simulated upload lost access before its last bytes arrived. The host checked the completed request and denied it.
+  Signing out during the provider exchange canceled the pending login. A fresh login succeeded.
 - Chrome used the framework's Hello bundle and a development OAuth provider.
   The trial covered a directory listing, sign-in, permission review, a settings change, an agent call, recovery and sign-out.
   Two fresh SDK clients discovered authorization from the listed URL. Only the first account saw its changed greeting.
