@@ -59,9 +59,10 @@ class Settings:
         app.router.add_get("/login", self.login)
         app.router.add_get("/callback", self.finish)
         app.router.add_post("/logout", self.logout)
-        app.router.add_get("/settings/{service}", self.view)
+        app.router.add_get("/settings/{service}", self.redirect)
+        app.router.add_get("/settings/{service}/index.html", self.view)
         app.router.add_get("/wire/{service}", self.wire)
-        app.router.add_get("/assets/{service}/{file:main.js|style.css}", self.asset)
+        app.router.add_get(r"/assets/{service}/{file:main\.js|style\.css|main\.css}", self.asset)
         app.router.add_get("/site.css", self.static)
         app.router.add_get("/wire.js", self.static)
 
@@ -91,7 +92,7 @@ class Settings:
                 continue
             url = escape(self.access.origin) + "/mcp/" + name
             link = (
-                f'<a href="/settings/{name}">Configure {escape(info["title"])}</a>'
+                f'<a href="/settings/{name}/index.html">Configure {escape(info["title"])}</a>'
                 if name in self.pages
                 else ""
             )
@@ -172,7 +173,7 @@ class Settings:
         key = secrets.token_urlsafe()
         self.sessions.pop(request.cookies.get(COOKIE), None)
         self.sessions[key] = (now + 3600, token, uid)
-        reply = web.HTTPFound("/settings/" + name if name else "/")
+        reply = web.HTTPFound(f"/settings/{name}/index.html" if name else "/")
         cookie(reply, COOKIE, key, 3600)
         cookie(reply, FLOW, "", 0)
         raise reply
@@ -205,6 +206,9 @@ class Settings:
         cookie(reply, COOKIE, "", 0)
         raise reply
 
+    async def redirect(self, request):
+        raise web.HTTPFound(f"/settings/{self.service(request)}/index.html")
+
     async def view(self, request):
         name = self.service(request)
         if not await self.account(request):
@@ -212,10 +216,15 @@ class Settings:
         members = " ".join(
             k for k, page_name in self.pages.items() if page_name == self.pages[name]
         )
+        styles = "".join(
+            f'<link rel="stylesheet" href="/assets/{name}/{file}">'
+            for file in ("style.css", "main.css")
+            if (Path(self.config["assets"]) / self.pages[name] / file).is_file()
+        )
         return page(
             """<nav><a href="/">My services</a>
 <form method="post" action="/logout"><button>Sign out</button></form></nav>""",
-            f"""<link rel="stylesheet" href="/assets/{name}/style.css">
+            f"""{styles}
 <script type="module" src="/wire.js" data-services="{members}"></script>""",
         )
 

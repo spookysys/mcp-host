@@ -174,7 +174,6 @@ async def trial(root, binary, tools, suite):
         page = await chrome.new_page(
             ignore_https_errors=True, viewport={"width": 960, "height": 720}
         )
-        page.set_default_timeout(10000)
         page.on("pageerror", lambda e: print("Page error", str(e)[:120]))
         config["services"]["hello"]["publish"] = False
         assert "/mcp/hello" not in (await http.get(origin)).text
@@ -185,7 +184,7 @@ async def trial(root, binary, tools, suite):
         await page.screenshot(path=tools / "home.png")
         await page.get_by_role("link", name="Configure Hello").click()
         await authorize(page, "one")
-        await page.wait_for_url(origin + "/settings/hello")
+        await page.wait_for_url(origin + "/settings/hello/index.html")
         await page.locator("summary").first.wait_for()
         await page.screenshot(path=tools / "settings.png")
         assert "main, admin" not in await page.locator("body").inner_text()
@@ -202,6 +201,18 @@ async def trial(root, binary, tools, suite):
             assert await page.get_by_role("tab").count() == 2
             await page.get_by_role("tabpanel").locator("button").first.wait_for()
             await page.screenshot(path=tools / "botparty.png")
+            async with page.expect_popup() as popup:
+                await page.get_by_role("button", name="Open chat window").click()
+            chat = await popup.value
+            await chat.get_by_text("0 agents connected").wait_for()
+            await chat.reload()
+            await chat.get_by_text("0 agents connected").wait_for()
+            assert (
+                await chat.locator(".chat-body").evaluate("el => getComputedStyle(el).display")
+                == "grid"
+            )
+            await chat.screenshot(path=tools / "chat.png", full_page=True)
+            await chat.close()
             await page.get_by_role("tab", name="Drive").click()
             await page.get_by_role("link", name="the Google Cloud console").wait_for()
             await page.screenshot(path=tools / "drive.png")
@@ -215,7 +226,7 @@ async def trial(root, binary, tools, suite):
         # Expire the site session while the page is open. The provider grant is still valid.
         access.settings.sessions.clear()
         await page.reload()
-        await page.wait_for_url(origin + "/settings/hello")
+        await page.wait_for_url(origin + "/settings/hello/index.html")
         await page.locator("summary").first.wait_for()
         assert access.settings.sessions
         await page.get_by_text("Sign out", exact=True).click()

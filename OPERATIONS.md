@@ -42,7 +42,7 @@ Check the account's own keyring after a fresh start. Never share a keyring betwe
 Build pages with Bun in the application's UI directory.
 For Hello, run `XDG_DATA_HOME=/srv/mcp/build bun run build.ts hello` in the framework's `ui` directory.
 Place the resulting `cockpit/hello` directory under the site's `assets` directory.
-Use operator-owned files. The hosted shell loads only `main.js` and `style.css`.
+Use operator-owned files. The hosted shell loads `main.js`, `style.css` and the optional `main.css`.
 
 Create a dedicated access account. Give the gateway its numeric UID as `ACCESS_UID`.
 For each backend account, prepare `/run/mcp-host/<uid>` at boot.

@@ -6,3 +6,7 @@ article { background: white; border: 1px solid #d4dfe3; border-radius: .75rem; p
 article h2 { margin: 0; }
 a { color: #006955; font-weight: 600; }
 code { user-select: all; display: block; overflow-wrap: anywhere; background: #eef4f6; padding: .8rem; }
+body:has(> nav) { display: flex; flex-direction: column; height: 100dvh; }
+body > nav { box-sizing: border-box; width: 100%; flex: none; margin-block: 0; }
+body > nav + main { box-sizing: border-box; width: 100%; min-height: 0; }
+input, textarea, select { box-sizing: border-box; }

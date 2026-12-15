@@ -1,4 +1,4 @@
-const name = location.pathname.split("/").pop();
+const name = location.pathname.split("/").at(-2);
 const services = document.querySelector("script[data-services]").dataset.services.split(" ");
 if (services.length > 1 && !location.hash) history.replaceState(null, "", "#" + name);
 globalThis.mcpPageHost = {
