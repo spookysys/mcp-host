@@ -1,6 +1,7 @@
 """Run an independent MCP client against a temporary Hello installation."""
 
 import asyncio
+import json
 import os
 import secrets
 import sys
@@ -12,6 +13,34 @@ import httpx
 from aiohttp.test_utils import TestServer
 
 from expose import application, doors
+
+
+def initialize(version="2025-11-25", name="trial"):
+    return {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": version,
+            "capabilities": {},
+            "clientInfo": {"name": name, "version": "1"},
+        },
+    }
+
+
+async def local(path, method, params):
+    reader, writer = await asyncio.open_unix_connection(path)
+    try:
+        request = {"jsonrpc": "2.0", "id": 2, "method": method, "params": params}
+        for msg in (initialize(), request):
+            writer.write(json.dumps(msg).encode() + b"\n")
+            await writer.drain()
+            reply = json.loads(await reader.readline())
+            assert reply["id"] == msg["id"] and "result" in reply, reply
+        return reply["result"]
+    finally:
+        writer.close()
+        await writer.wait_closed()
 
 
 @asynccontextmanager
@@ -85,25 +114,17 @@ async def trial(binary, root):
                 assert all(r.content[0].text == "Hello, Ada!" for r in replies)
                 await check_private_tool(a, "set_greeting", {"word": "Oops"})
             assert (await http.delete(url, headers={"Mcp-Session-Id": first})).status_code == 404
-        init = {
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "initialize",
-            "params": {"protocolVersion": "2025-11-25"},
-        }
-        assert (await http.post(url, json=init)).status_code == 502
+        assert (await http.post(url, json=initialize())).status_code == 502
         async with daemon(binary, root):
             for version, other in (("2025-06-18", "2025-11-25"), ("2025-11-25", "2025-06-18")):
-                init["params"]["protocolVersion"] = version
-                response = await http.post(url, json=init)
+                response = await http.post(url, json=initialize(version))
                 assert response.json()["result"]["protocolVersion"] == version
                 key = response.headers["Mcp-Session-Id"]
                 headers = {"Mcp-Session-Id": key, "MCP-Protocol-Version": other}
                 assert (await http.delete(url, headers=headers)).status_code == 400
                 headers["MCP-Protocol-Version"] = version
                 assert (await http.delete(url, headers=headers)).status_code == 204
-            init["params"]["protocolVersion"] = "unknown"
-            assert (await http.post(url, json=init)).status_code == 400
+            assert (await http.post(url, json=initialize("unknown"))).status_code == 400
         async with daemon(binary, root), client(url, http) as (session, _):
             assert (await session.call_tool("greet", {"name": "Ada"})).content[
                 0

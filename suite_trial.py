@@ -13,29 +13,13 @@ import httpx
 from aiohttp.test_utils import TestServer
 
 from expose import application, endpoints
-from private_trial import INIT
-from trial import client, daemon
-
-
-async def local(path, method, params):
-    reader, writer = await asyncio.open_unix_connection(path)
-    try:
-        for msg in (INIT, {"jsonrpc": "2.0", "id": 2, "method": method, "params": params}):
-            writer.write(json.dumps(msg).encode() + b"\n")
-            await writer.drain()
-            reply = json.loads(await reader.readline())
-        return reply["result"]
-    finally:
-        writer.close()
-        await writer.wait_closed()
+from trial import client, daemon, initialize, local
 
 
 async def consent(root, server, http):
     admin = root / "mcp-gdrive-admin.sock"
     url = str(server.make_url("/mcp/gdrive"))
-    init = dict(
-        INIT, params=dict(INIT["params"], clientInfo={"name": "claude-code", "version": "1"})
-    )
+    init = initialize(name="claude-code")
     headers = {"Mcp-Session-Id": (await http.post(url, json=init)).headers["Mcp-Session-Id"]}
     await http.post(url, headers=headers, json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
     args = {"spreadsheet_id": "synthetic", "cell": "Example!A1", "value": "Trial"}
@@ -145,7 +129,7 @@ async def trial(root, binaries):
                     "/mcp/botparty/delivery",
                 ):
                     assert (
-                        await http.post(str(server.make_url(path)), json=INIT)
+                        await http.post(str(server.make_url(path)), json=initialize())
                     ).status_code == 404
         print(
             "Enforced refusal, Botparty, Signal import, Chat search, restart and private routes passed."

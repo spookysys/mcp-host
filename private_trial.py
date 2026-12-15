@@ -19,18 +19,10 @@ from aiohttp import ClientSession, WSMsgType, web
 from aiohttp.test_utils import TestServer, make_mocked_request
 
 from access import Access
+from suite_trial import import_history
+from trial import initialize, local
 
 HERE = Path(__file__).resolve().parent
-INIT = {
-    "jsonrpc": "2.0",
-    "id": 1,
-    "method": "initialize",
-    "params": {
-        "protocolVersion": "2025-11-25",
-        "capabilities": {},
-        "clientInfo": {"name": "trial", "version": "1"},
-    },
-}
 
 
 def free_port():
@@ -204,8 +196,6 @@ async def workers(root, binary, suite):
     async with AsyncExitStack() as stack:
         gateways, _ = await accounts(stack, root, binary, suite)
         if suite:
-            from suite_trial import import_history
-
             signal = root / "chat_signald"
             shutil.copy(suite / signal.name, signal)
             signal.chmod(0o755)
@@ -387,11 +377,13 @@ async def trial(root, binary, caddy):
         tokens["expired"].update(sub="one", exp=1)
         tokens["wrong"].update(sub="one", aud="other")
 
-        async def post(user, msg=INIT, session=None, status=200):
+        async def post(user, msg=None, session=None, status=200):
             headers = {"Authorization": "Bearer " + user, "X-User-Id": "1002"} if user else {}
             if session:
                 headers["Mcp-Session-Id"] = session
-            response = await http.post(url, headers=headers, json=msg)
+            response = await http.post(
+                url, headers=headers, json=initialize() if msg is None else msg
+            )
             assert response.status_code == status, (
                 status,
                 response.status_code,
@@ -409,7 +401,7 @@ async def trial(root, binary, caddy):
 
         async def finish_upload():
             tokens["one"]["active"] = False
-            return json.dumps(INIT).encode()
+            return json.dumps(initialize()).encode()
 
         pending.read = finish_upload
         try:
@@ -431,20 +423,12 @@ async def trial(root, binary, caddy):
         }
 
         async def set_greeting(home, word):
-            reader, writer = await asyncio.open_unix_connection(home / "mcp-hello-admin.sock")
-            for msg in (
-                INIT,
-                {
-                    "jsonrpc": "2.0",
-                    "id": 2,
-                    "method": "tools/call",
-                    "params": {"name": "set_greeting", "arguments": {"word": word}},
-                },
-            ):
-                writer.write(json.dumps(msg).encode() + b"\n")
-                assert "result" in json.loads(await reader.readline())
-            writer.close()
-            await writer.wait_closed()
+            result = await local(
+                home / "mcp-hello-admin.sock",
+                "tools/call",
+                {"name": "set_greeting", "arguments": {"word": word}},
+            )
+            assert not result.get("isError"), result
 
         sessions = {}
         for uid, sub in ((1001, "one"), (1002, "two")):
@@ -512,7 +496,7 @@ for action in (lambda: open(sys.argv[1]), lambda: socket.socket(socket.AF_UNIX).
                 ssl=ssl.create_default_context(cafile=str(root / "cert.pem")),
             ) as wire,
         ):
-            await wire.send_json(INIT)
+            await wire.send_json(initialize())
             assert "result" in await wire.receive_json()
             await wire.send_json(
                 {

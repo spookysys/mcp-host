@@ -19,8 +19,8 @@ from playwright.async_api import async_playwright
 
 from access import Access
 from host import drafts, endpoint
-from private_trial import INIT, certificate, free_port, serve_site, trial_site
-from trial import check_private_tool, client
+from private_trial import certificate, free_port, serve_site, trial_site
+from trial import check_private_tool, client, initialize
 
 
 async def stop(process):
@@ -123,7 +123,7 @@ async def assistant(chrome, subject, url, cert, others):
         for other in others:
             # Disable automatic sign-in so the SDK cannot obtain a second grant.
             headers = {"Authorization": "Bearer " + profile.tokens.access_token}
-            denied = await http.post(other, json=INIT, headers=headers, auth=None)
+            denied = await http.post(other, json=initialize(), headers=headers, auth=None)
             assert denied.status_code == 401
         yield session
     await page.close()
