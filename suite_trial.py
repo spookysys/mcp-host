@@ -12,16 +12,20 @@ import httpx
 from aiohttp.test_utils import TestServer
 
 from expose import application, endpoints
-from trial import client, daemon, initialize, local
+from trial import client, daemon, initialize, local, local_exchange
 
 
 async def check_discovery(root, server, http):
     url = str(server.make_url("/mcp/gdrive"))
     init = initialize()
-    headers = {"Mcp-Session-Id": (await http.post(url, json=init)).headers["Mcp-Session-Id"]}
     listing = {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}
+    welcome, direct = await local_exchange(root / "mcp-gdrive.sock", init, listing)
+    response = await http.post(url, json=init)
+    instructions = response.json()["result"]["instructions"]
+    assert instructions == welcome["instructions"]
+    assert "update_cell" in instructions and "upload_file" not in instructions
+    headers = {"Mcp-Session-Id": response.headers["Mcp-Session-Id"]}
     remote = (await http.post(url, headers=headers, json=listing)).json()["result"]
-    direct = await local(root / "mcp-gdrive.sock", "tools/list", {})
     assert remote == direct
     names = {tool["name"] for tool in remote["tools"]}
     assert "upload_file" not in names and "update_cell" in names

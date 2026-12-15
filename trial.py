@@ -30,15 +30,22 @@ def initialize(version="2025-11-25", name="trial"):
 
 
 async def local(path, method, params):
+    request = {"jsonrpc": "2.0", "id": 2, "method": method, "params": params}
+    _, result = await local_exchange(path, initialize(), request)
+    return result
+
+
+async def local_exchange(path, *messages):
     reader, writer = await asyncio.open_unix_connection(path)
     try:
-        request = {"jsonrpc": "2.0", "id": 2, "method": method, "params": params}
-        for msg in (initialize(), request):
+        results = []
+        for msg in messages:
             writer.write(json.dumps(msg).encode() + b"\n")
             await writer.drain()
             reply = json.loads(await reader.readline())
             assert reply["id"] == msg["id"] and "result" in reply, reply
-        return reply["result"]
+            results.append(reply["result"])
+        return results
     finally:
         writer.close()
         await writer.wait_closed()

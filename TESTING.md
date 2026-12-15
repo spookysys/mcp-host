@@ -49,7 +49,8 @@ timeout -k 5 25 sh keyring_trial.sh
   Inspect the screenshots under `$tools`. Remove the temporary directory after the checks.
 - The suite trial needs the default builds of Botparty, Drive, Chat and Signal.
   It copies binaries without desktop helpers. It uses isolated storage and an empty keyring.
-  It compares local and hosted Drive tool lists. It checks private Signal import, search after restart and the Botparty roster.
+  It compares local and hosted Drive instructions and tool lists before and after restart.
+  It checks private Signal import, search after restart and the Botparty roster.
 - The keyring trial needs GNOME Keyring, secret-tool, gdbus and dbus-run-session.
   It unlocks a disposable keyring twice. Check the actual host's login and unlock policy separately.
 

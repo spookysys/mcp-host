@@ -124,7 +124,8 @@ The [repeatable trials](TESTING.md) cover the following cases on Linux.
   Chat needs only the main connection. Admin access would let users read exports by server path and delete indexed data.
   Chrome recovered from a simulated disconnect with Reload. The page omitted unselected tabs and local setup instructions.
 - Botparty, Drive, Signal and Chat ran with synthetic data.
-  Drive returned the same tool list locally and through the gateway, including its confirmation marker and consent text.
+  Drive returned identical instructions and tool lists locally and through the gateway before and after restart.
+  The instructions named the cell update tool and omitted the hidden upload tool.
   In Chrome, Read-only hid the cell update tool from one account. The second account kept its original tools.
   Safe default restored the first account's tools. Neither assistant could list or call the tool that changes permissions.
   The daemons had no external network or Google credentials. No Drive action ran.
