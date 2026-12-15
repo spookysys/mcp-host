@@ -1,13 +1,17 @@
 body { margin: 0; background: #f5f7fa; color: #172f39; font: 1rem/1.5 system-ui, sans-serif; }
-.services, nav { max-width: 42rem; margin: auto; padding: 1.5rem; }
+.services, nav { max-width: 42rem; margin: 0 auto; padding: 1.5rem; }
 nav { display: flex; justify-content: space-between; align-items: center; }
 article { background: white; border: 1px solid #d4dfe3; border-radius: .75rem; padding: 1.5rem; }
 .services > article { margin-top: 1rem; scroll-margin-top: 1rem; overflow-wrap: anywhere; }
 .services > article:target { outline: 2px solid #006955; background: #f3fcf8; }
 article h2 { margin: 0; }
 a { color: #006955; font-weight: 600; }
+:where(form[action="/logout"] button) {
+    font: inherit; color: #006955; background: white; cursor: pointer;
+    border: 1px solid currentColor; border-radius: 2rem; padding: .35rem 1rem;
+}
 code { user-select: all; display: block; overflow-wrap: anywhere; background: #eef4f6; padding: .8rem; }
 body:has(> nav) { display: flex; flex-direction: column; height: 100dvh; }
-body > nav { box-sizing: border-box; width: 100%; flex: none; margin-block: 0; }
+body > nav { box-sizing: border-box; width: 100%; flex: none; }
 body > nav + main { box-sizing: border-box; width: 100%; min-height: 0; }
 input, textarea, select { box-sizing: border-box; }

@@ -35,12 +35,18 @@ class Access:
         self.issuer = config["issuer"]
         self.introspection = config["introspection"]
         self.services = services(config)
-        self.auth = BasicAuth(config["client_id"], os.environ["MCP_CLIENT_SECRET"])
+        secret = os.environ.get("MCP_CLIENT_SECRET")
+        if not secret:
+            raise ValueError("Set MCP_CLIENT_SECRET for the access service")
+        self.auth = BasicAuth(config["client_id"], secret)
         for url in (self.origin, self.issuer, self.introspection):
             if not url.startswith("https://"):
                 raise ValueError("Use HTTPS")
+        if "assets" not in config and any(info["settings"] for info in self.services.values()):
+            raise ValueError("Supply the assets directory for the selected settings pages")
         self.settings = Settings(self, config) if "assets" in config else None
-        assignments(users)
+        if not any(issuer == self.issuer for issuer, _ in assignments(users)):
+            raise ValueError("No account uses the configured issuer")
 
     async def lifetime(self, app):
         async with ClientSession(
@@ -157,6 +163,21 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("config", "users", "sockets", "listener"):
         parser.add_argument(name, type=Path)
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Check configuration and settings files without listening",
+    )
     args = parser.parse_args()
-    access = Access(read(args.config), args.users, args.sockets)
+    try:
+        access = Access(read(args.config), args.users, args.sockets)
+        if args.check:
+            if access.settings:
+                for folder in sorted(set(access.settings.pages.values())):
+                    access.settings.check_page(folder)
+                    print(folder)
+            print("Configuration and selected settings files passed.")
+            raise SystemExit
+    except (OSError, KeyError, TypeError, ValueError) as error:
+        parser.error(str(error))
     web.run_app(access.application(), path=str(args.listener), access_log=None)

@@ -268,6 +268,20 @@ async def trial(root, binary, tools, suite):
         await authorize(page, "one")
         await page.wait_for_url(origin + "/settings/hello/index.html")
         await page.locator("summary").first.wait_for()
+        # Simulate a partial release without modifying the supplied build.
+        pages = access.settings.pages
+        installed = pages["hello"]
+        pages["hello"] = root / "incomplete"
+        pages["hello"].mkdir()
+        shutil.copy(installed / "style.css", pages["hello"])
+        assert (await page.reload()).status == 503
+        await page.get_by_text("Settings are unavailable").wait_for()
+        await page.get_by_role("button", name="Sign out").wait_for()
+        assert str(root) not in await page.locator("body").inner_text()
+        await page.screenshot(path=tools / "unavailable.png")
+        pages["hello"] = installed
+        await page.reload()
+        await page.locator("summary").first.wait_for()
         await page.screenshot(path=tools / "settings.png")
         assert "main, admin" not in await page.locator("body").inner_text()
         await page.locator("summary").first.click()

@@ -88,11 +88,17 @@ Do not place a socket proxy between these two processes.
 
 Run the following as the access account. Give only that account and Caddy access to the listener directory.
 Use the same group and setgid arrangement as above, with Caddy as the connecting process.
+Check the release before starting it. Use the access service's environment for both commands.
 
 ```sh
+set -- /etc/mcp-host/site.json /etc/mcp-host/users.json /run/mcp-host /run/mcp-edge/access.sock
 umask 007
-python3 access.py /etc/mcp-host/site.json /etc/mcp-host/users.json /run/mcp-host /run/mcp-edge/access.sock
+python3 access.py --check "$@" && python3 access.py "$@"
 ```
+
+The check reads the site and assignments. At least one account must use the configured issuer.
+It checks each selected page once, including shared pages. It opens no listener and makes no network requests.
+Verify provider credentials, socket access and the rendered pages in the running trial.
 
 Point Caddy at the listener. Keep request logs free of credentials, cookies and authorization codes.
 Allow enough time for a person to decide a pending action. Do not retry failed tool calls automatically.
@@ -112,6 +118,7 @@ Do not expose a backend that needs a local desktop, local file pickers or unveri
 
 - Check `cargo xtask status` in the suite checkout and the service manager's logs.
   A 401 means the client needs valid access. A 503 can indicate a provider or assignment problem.
+  If a settings page reports that it is unavailable, repeat the release check. Restore missing files and reload the page.
   For a 502, check the gateway, sockets and backend. Check the outcome before repeating a write.
 - To suspend access, remove the assignment atomically. An empty assignment list fails closed.
   Restoring the assignment can restore access with an existing valid token.

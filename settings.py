@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import hashlib
+import os
 import secrets
 import time
 from html import escape
@@ -16,6 +17,7 @@ from transport import GatewayConnector, bridge
 
 COOKIE = "__Host-settings"
 FLOW = "__Host-login"
+SIGN_OUT = '<form method="post" action="/logout"><button>Sign out</button></form>'
 
 
 def cookie(reply, name, value, seconds):
@@ -50,7 +52,7 @@ class Settings:
         self.resource = access.origin + "/settings"
         self.callback = access.origin + "/callback"
         self.pages = {
-            name: settings_page(name, info)
+            name: Path(config["assets"]) / settings_page(name, info)
             for name, info in access.services.items()
             if info["settings"]
         }
@@ -60,6 +62,17 @@ class Settings:
         for key in ("authorization", "token"):
             if not config[key].startswith("https://"):
                 raise ValueError("Use HTTPS for sign-in")
+
+    @staticmethod
+    def check_page(folder):
+        styles = [folder / "style.css"]
+        if (folder / "main.css").exists():
+            styles.append(folder / "main.css")
+        shell = Path(__file__).parent
+        for path in (shell / "wire.js", shell / "site.css", folder / "main.js", *styles):
+            if not path.is_file() or not os.access(path, os.R_OK) or not path.stat().st_size:
+                raise OSError(f"Missing, unreadable or empty settings file: {path}")
+        return styles
 
     def routes(self, app):
         app.router.add_get("/", self.home)
@@ -88,7 +101,7 @@ class Settings:
         if not await self.account(request):
             raise web.HTTPForbidden()
         return web.FileResponse(
-            Path(self.config["assets"]) / self.pages[name] / request.match_info["file"],
+            self.pages[name] / request.match_info["file"],
             headers={"Cache-Control": "private, no-store"},
         )
 
@@ -108,11 +121,7 @@ class Settings:
 <p>{escape(info["description"])}</p><p>Add this address to your assistant. Sign in and review the permissions it requests.</p>
 <code>{url}</code><p>{escape(info["first_use"])}</p>
 {link}</article>""")
-        account = (
-            '<form method="post" action="/logout"><button>Sign out</button></form>'
-            if signed_in
-            else '<a href="/login">Sign in to see your services</a>'
-        )
+        account = SIGN_OUT if signed_in else '<a href="/login">Sign in to see your services</a>'
         return page(
             '<main class="services"><h1>My services</h1>' + account + "".join(cards) + "</main>"
         )
@@ -240,16 +249,22 @@ class Settings:
         name = self.service(request)
         if not await self.account(request):
             return self.start_login(request, page_url(name, request.query))
-        members = [k for k, page_name in self.pages.items() if page_name == self.pages[name]]
+        nav = f'<nav><a href="/">My services</a>{SIGN_OUT}</nav>'
+        members = [k for k, folder in self.pages.items() if folder == self.pages[name]]
         main = " ".join(k for k in members if k in self.main)
+        try:
+            files = self.check_page(self.pages[name])
+        except OSError:
+            return page(
+                f'{nav}<main class="services"><h1>Settings are unavailable</h1>'
+                "<p>Reload this page in a few minutes. If the problem continues, contact the service provider.</p></main>",
+                status=503,
+            )
         styles = "".join(
-            f'<link rel="stylesheet" href="/assets/{name}/{file}">'
-            for file in ("style.css", "main.css")
-            if (Path(self.config["assets"]) / self.pages[name] / file).is_file()
+            f'<link rel="stylesheet" href="/assets/{name}/{file.name}">' for file in files
         )
         return page(
-            """<nav><a href="/">My services</a>
-<form method="post" action="/logout"><button>Sign out</button></form></nav>""",
+            nav,
             f"""{styles}
 <script type="module" src="/wire.js" data-services="{" ".join(members)}" data-main="{main}"></script>""",
         )
