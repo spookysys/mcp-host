@@ -10,7 +10,7 @@ import sys
 import tempfile
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urljoin, urlsplit
 
 import httpx
 from mcp.client.auth import OAuthClientProvider
@@ -146,8 +146,20 @@ async def check_subscriptions(chrome, page, chat):
     await send("After close")
     await other.reload()
     await other.get_by_text("No messages yet.").wait_for()
+    await other.goto(urljoin(chat.url, "/settings/chat"))
+    await search_chat(other, 0)
     await other.get_by_text("Sign out", exact=True).click()
     await other.close()
+
+
+async def search_chat(page, count):
+    await page.get_by_text("1 conversation" if count else "0 conversations", exact=True).wait_for()
+    await page.get_by_role("searchbox").fill("moonflower")
+    await page.get_by_role("button", name="Search", exact=True).click()
+    await page.get_by_text("1 result" if count else "0 results", exact=True).wait_for()
+    if count:
+        await page.get_by_text("Synthetic moonflower").first.click()
+        await page.locator(".comms-pane").last.get_by_text("Synthetic moonflower").wait_for()
 
 
 async def trial(root, binary, tools, suite):
@@ -232,7 +244,7 @@ async def trial(root, binary, tools, suite):
             await page.goto(origin)
             await page.get_by_role("link", name="Configure Botparty").click()
             await page.get_by_role("tab", name="Botparty", selected=True).wait_for()
-            assert await page.get_by_role("tab").count() == 2
+            assert await page.get_by_role("tab").count() == 3
             await page.get_by_role("tabpanel").locator("button").first.wait_for()
             await page.screenshot(path=tools / "botparty.png")
             async with page.expect_popup() as popup:
@@ -251,6 +263,20 @@ async def trial(root, binary, tools, suite):
             await page.get_by_role("tab", name="Drive").click()
             await page.get_by_role("link", name="the Google Cloud console").wait_for()
             await page.screenshot(path=tools / "drive.png")
+            for path in ("botparty/main", "chat/ingest"):
+                assert (
+                    await page.evaluate("path => fetch('/wire/' + path).then(r => r.status)", path)
+                    == 404
+                )
+            await page.get_by_role("tab", name="History").click()
+            last = page.get_by_text("Last read ").first
+            previous = await last.inner_text()
+            await page.get_by_role("button", name="Read what is new").click()
+            await last.filter(has_not_text=previous).wait_for()
+            await page.screenshot(path=tools / "history.png", full_page=True)
+            await page.goto(origin + "/settings/chat")
+            await search_chat(page, 1)
+            await page.screenshot(path=tools / "search.png", full_page=True)
             await page.goto(origin + "/settings/hello")
             await page.locator("summary").first.wait_for()
 

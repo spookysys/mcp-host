@@ -60,7 +60,10 @@ def services(site):
             for k in ("title", "description", "first_use")
         ):
             raise ValueError("Supply the listing and first use instructions")
-        settings_page(name, info)
+        page = settings_page(name, info)
+        main = info.get("settings_main", False)
+        if type(main) is not bool or (main and not page):
+            raise ValueError("Use settings_main: true only with an enabled settings page")
         if type(info["publish"]) is not bool:
             raise ValueError("Set publish to true or false")
     return entries

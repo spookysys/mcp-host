@@ -95,11 +95,14 @@ The [repeatable trials](TESTING.md) cover the following cases on Linux.
   The modern backend answered `server/discover` locally. The gateway still uses the default protocol.
   An upgrade from the older socket template to one with `RemoveOnStop=yes` removed both paths on uninstall.
 - Essentials uses one page for several services. The host now groups selected admin connections by page name.
-  Chrome opened Botparty and switched to Drive. Only the selected tabs appeared.
+  Chrome opened Botparty and switched to Drive and History. Only the selected tabs appeared.
   Each page has its own directory so relative links stay with the selected service.
   Sign-in returned the second account directly to its empty chat window.
   Two windows on the first account received the same update. Closing one left the other subscribed.
   The second account still had an empty room after reload.
+- History refresh and Chat search use the main connection. The operator must enable it separately for each settings page backend.
+  Chrome refreshed an empty History index. Only the first account could find and open a synthetic Signal message.
+  The host rejected requests for the Botparty main connection and the private Chat import connection.
 - Botparty, Drive, Signal and Chat ran with synthetic data.
   Drive waited for an enforced decision and honored refusal despite a client name that claimed local confirmation.
   An isolated GNOME keyring retained a synthetic secret across sessions.
@@ -124,8 +127,10 @@ Keep these suite pages private until the following checks pass.
 
 - Drive uses a desktop OAuth client. The callback goes to the browser's machine, so remote sign-in cannot finish.
   Verify an operator-managed web client, an HTTPS callback and separate user grants before offering Drive.
-- Comms and History include views that request a non-admin connection.
-  Verify each view with the hosted adapter. Keep private doors closed.
+- Chat shows tabs for unselected channels. Its connection errors refer users to systemctl.
+  Verify that the Comms page shows only selected services and offers recovery without shell commands.
+- History asks for paths on the host and an rclone destination. Verify how users can supply data without server access.
+  Check file isolation and archive permissions before enabling these controls.
 
 Revocation prevents new calls. A call already sent can still complete.
 Browser sessions live in one access process. Restarting it requires a new sign-in.

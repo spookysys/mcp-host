@@ -18,6 +18,7 @@ Use a host with subordinate UID and GID ranges and the util-linux `unshare` comm
 ```sh
 timeout -k 5 90 unshare --user --map-auto --map-root-user python3 private_trial.py "$hello" "$tools/caddy"
 XDG_DATA_HOME="$tools" bun ../mcp-essentials/ui/build.ts essentials
+XDG_DATA_HOME="$tools" bun ../mcp-comms/ui/build.ts chat
 timeout -k 5 240 uv run --no-project --with 'mcp>=1.20,<2' --with aiohttp --with playwright python browser_trial.py "$hello" "$tools" ~/.local/libexec/mcp
 timeout -k 5 45 uv run --no-project --with 'mcp>=1.20,<2' --with aiohttp python suite_trial.py ~/.local/libexec/mcp
 timeout -k 5 25 sh keyring_trial.sh
@@ -27,10 +28,12 @@ timeout -k 5 25 sh keyring_trial.sh
   It checks isolation, denial, revocation, backend failure and restarts. It needs no permanent accounts.
 - The browser trial uses Caddy, a local OAuth provider, a development login and a temporary certificate.
   Two independent SDK clients start at the listed URL. Each signs in through Chrome with a separate account.
-  Check that only the first greeting changes. The shared Essentials page must show only Botparty and Drive.
+  Check that only the first greeting changes. The shared Essentials page must show only Botparty, Drive and History.
   The trial sends two messages inside a temporary Botparty room. It checks subscription updates, independent close and isolation.
   It also checks that the chat stylesheet loads and sign-in preserves the selected view.
-  For Hello alone, omit the Essentials build and the last argument to `browser_trial.py`.
+  The suite run also needs History, Chat and Signal. It refreshes an empty History index.
+  Only the first account can find and open the synthetic Signal message in Chat.
+  For Hello alone, omit both suite builds and the last argument to `browser_trial.py`.
   It tests the real authorization code flow. The login accepts synthetic credentials. Never deploy that provider configuration.
   Inspect the screenshots under `$tools`. Remove the temporary directory after the checks.
 - The suite trial needs the default builds of Botparty, Drive, Chat and Signal.

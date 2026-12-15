@@ -78,6 +78,18 @@ class Checks(unittest.TestCase):
             with self.subTest(settings=invalid), self.assertRaises(ValueError):
                 drafts(site)
 
+    def test_settings_main(self):
+        site = json.loads(Path("site.example.json").read_text())
+        info = site["services"]["hello"]
+        info["publish"] = True
+        listing = drafts(site)
+        info["settings_main"] = True
+        self.assertEqual(drafts(site), listing)
+        for page, main in ((False, True), (True, 1), ("suite", "false")):
+            info.update(settings=page, settings_main=main)
+            with self.subTest(page=page, main=main), self.assertRaises(ValueError):
+                drafts(site)
+
     def test_suite_output(self):
         site = json.loads(Path("site.example.json").read_text())
         entries = site["services"]

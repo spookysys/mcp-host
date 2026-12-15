@@ -171,7 +171,15 @@ def settings(socket):
                 async for msg in ws:
                     if msg.type != WSMsgType.TEXT:
                         return
-                    writer.write(json.dumps(json.loads(msg.data)).encode() + b"\n")
+                    body = json.loads(msg.data)
+                    if not isinstance(body, dict):
+                        return
+                    if body.get("method") == "initialize":
+                        params = body.get("params")
+                        if not isinstance(params, dict):
+                            return
+                        params["clientInfo"] = {"name": "hosted-settings", "version": "1"}
+                    writer.write(json.dumps(body).encode() + b"\n")
                     await writer.drain()
 
             async def outgoing():
@@ -255,6 +263,8 @@ if __name__ == "__main__":
                 routes.pop(admin, None)
             elif admin not in routes:
                 parser.error(f"{name} lacks an admin socket")
+            elif info.get("settings_main"):
+                routes[admin + "/main"] = routes["/mcp/" + name]
     elif args.binary and not args.site:
         routes = endpoints(args.binary, runtime)
     else:

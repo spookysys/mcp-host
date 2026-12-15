@@ -53,6 +53,7 @@ class Settings:
             for name, info in access.services.items()
             if info["settings"]
         }
+        self.main = {name for name in self.pages if access.services[name].get("settings_main")}
         self.sessions = {}
         self.flows = {}
         for key in ("authorization", "token"):
@@ -67,6 +68,7 @@ class Settings:
         app.router.add_get("/settings/{service}", self.redirect)
         app.router.add_get("/settings/{service}/index.html", self.view)
         app.router.add_get("/wire/{service}", self.wire)
+        app.router.add_get("/wire/{service}/{door:main}", self.wire)
         app.router.add_get(r"/assets/{service}/{file:main\.js|style\.css|main\.css}", self.asset)
         app.router.add_get("/site.css", self.static)
         app.router.add_get("/wire.js", self.static)
@@ -231,9 +233,8 @@ class Settings:
         name = self.service(request)
         if not await self.account(request):
             return self.start_login(request, page_url(name, request.query))
-        members = " ".join(
-            k for k, page_name in self.pages.items() if page_name == self.pages[name]
-        )
+        members = [k for k, page_name in self.pages.items() if page_name == self.pages[name]]
+        main = " ".join(k for k in members if k in self.main)
         styles = "".join(
             f'<link rel="stylesheet" href="/assets/{name}/{file}">'
             for file in ("style.css", "main.css")
@@ -243,11 +244,15 @@ class Settings:
             """<nav><a href="/">My services</a>
 <form method="post" action="/logout"><button>Sign out</button></form></nav>""",
             f"""{styles}
-<script type="module" src="/wire.js" data-services="{members}"></script>""",
+<script type="module" src="/wire.js" data-services="{" ".join(members)}" data-main="{main}"></script>""",
         )
 
     async def wire(self, request):
         name = self.service(request)
+        if "door" in request.match_info:
+            if name not in self.main:
+                raise web.HTTPNotFound()
+            name += "/main"
         if request.headers.get("Origin") != self.access.origin:
             raise web.HTTPForbidden()
         uid = await self.account(request)

@@ -146,12 +146,18 @@ async def serve_site(stack, root, caddy, access):
 def trial_site(suite):
     site = json.loads((HERE / "site.example.json").read_text())
     if suite:
-        for name, title in (("gdrive", "Drive"), ("botparty", "Botparty")):
+        for name, title in (
+            ("gdrive", "Drive"),
+            ("botparty", "Botparty"),
+            ("history", "History"),
+            ("chat", "Chat"),
+        ):
             site["services"][name] = {
                 "title": title,
                 "description": "Private trial",
                 "first_use": "Review your settings.",
-                "settings": "essentials",
+                "settings": True if name == "chat" else "essentials",
+                "settings_main": name in ("history", "chat"),
                 "publish": False,
             }
     return site
@@ -196,6 +202,16 @@ async def workers(root, binary, suite):
     # Chrome runs outside the namespace. Only the access service needs the gateway sockets.
     async with AsyncExitStack() as stack:
         gateways, _ = await accounts(stack, root, binary, suite)
+        if suite:
+            from suite_trial import import_history
+
+            signal = root / "chat_signald"
+            shutil.copy(suite / signal.name, signal)
+            signal.chmod(0o755)
+            home = root / "1001/private"
+            async with run(root, signal, uid=1001) as process:
+                await wait_for(home / "mcp-chat_signal-admin.sock", process)
+                await import_history(home)
         for uid in gateways:
             path = root / str(uid) / "gateway.sock"
             os.chown(path, uid, 0)

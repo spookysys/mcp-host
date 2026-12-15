@@ -17,7 +17,10 @@ Keep private configuration in `/etc/mcp-host`. Keep secrets out of the checkout 
    Set `settings` to `false` until you review the admin tools and the page.
    Use `true` for a page with the backend name. For a shared page, give each participating backend the same page name.
    For example, `"settings": "essentials"` loads files from `assets/essentials`.
-   The page can discover the selected admin connections. Each connection requires separate server validation.
+   By default, the page can open only the selected admin connections.
+   Add `"settings_main": true` only if the page also needs the service's main connection.
+   This grants all main tools to the signed-in user through the settings session. Review their permissions first.
+   Check the routes with `--check`. The host validates each connection separately.
 3. Register a confidential OAuth client with the provider. Use the site's `/callback` as its exact redirect URI.
    Enable authorization code with S256 PKCE and HTTP Basic client authentication.
    Give this client introspection access. Keep its secret in the access service's private environment as `MCP_CLIENT_SECRET`.
