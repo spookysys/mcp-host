@@ -35,6 +35,9 @@ timeout -k 5 25 sh keyring_trial.sh
   The trial sends two messages inside a temporary Botparty room. It checks subscription updates, independent close and isolation.
   It also checks that the chat stylesheet loads and sign-in preserves the selected view.
   The suite run also needs History, Chat and Signal. It refreshes an empty History index.
+  The trial checks that the gateway and the site deny Chat admin and ingest access.
+  Chrome opens an unavailable channel link. A simulated disconnect interrupts the initial Chat request.
+  Reload must restore search without showing other channels or shell commands.
   Only the first account can find and open the synthetic Signal message in Chat.
   The trial also requests a different Drive cell update for each account and rejects both in Chrome.
   Check the two approval screenshots. Each must show only that account's request. No Google account is needed.

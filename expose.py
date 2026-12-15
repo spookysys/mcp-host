@@ -12,7 +12,7 @@ from pathlib import Path
 
 from aiohttp import WSMsgType, web
 
-from host import read, services, unique
+from host import read, services, settings_doors, unique
 from transport import bridge, peer_uid
 
 PROTOCOLS = ("2025-11-25", "2025-06-18")
@@ -259,11 +259,12 @@ if __name__ == "__main__":
             if "/mcp/" + name not in routes:
                 parser.error(f"{name} does not declare its own main socket")
             admin = "/settings/" + name
-            if not info["settings"]:
+            doors = settings_doors(info)
+            if "admin" not in doors:
                 routes.pop(admin, None)
             elif admin not in routes:
                 parser.error(f"{name} lacks an admin socket")
-            elif info.get("settings_main"):
+            if "main" in doors:
                 routes[admin + "/main"] = routes["/mcp/" + name]
     elif args.binary and not args.site:
         routes = endpoints(args.binary, runtime)

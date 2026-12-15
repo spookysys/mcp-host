@@ -1,8 +1,8 @@
 const name = location.pathname.split("/").at(-2);
-const { services: members, main } = document.querySelector("script[data-services]").dataset;
-const services = members.split(" ");
-const doors = new Map([["admin", services], ["", main.split(" ").filter(Boolean)]]);
-if (services.length > 1 && !location.hash) history.replaceState(null, "", "#" + name);
+const { admin, main } = document.querySelector("script[data-admin]").dataset;
+const names = list => list.split(" ").filter(Boolean);
+const doors = new Map([["admin", names(admin)], ["", names(main)]]);
+if (!location.hash && [...doors.values()].some(list => list.some(service => service !== name))) history.replaceState(null, "", "#" + name);
 globalThis.mcpPageHost = {
     clientInfo: { name: "hosted-settings", version: "1" },
     available: (backend, door) => doors.get(door)?.includes(backend) ?? false,
@@ -11,7 +11,7 @@ globalThis.mcpPageHost = {
         const ws = new WebSocket("/wire/" + backend + (door === "" ? "/main" : ""));
         await new Promise((resolve, reject) => {
             ws.onopen = resolve;
-            ws.onerror = () => reject(Error("Cannot connect. Reload to sign in again."));
+            ws.onclose = ws.onerror = () => reject(Error("Cannot connect. Reload to sign in again."));
         });
         return {
             send: message => ws.send(JSON.stringify(message)),

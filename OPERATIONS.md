@@ -19,7 +19,11 @@ Keep private configuration in `/etc/mcp-host`. Keep secrets out of the checkout 
    For example, `"settings": "essentials"` loads files from `assets/essentials`.
    By default, the page can open only the selected admin connections.
    Add `"settings_main": true` only if the page also needs the service's main connection.
-   This grants all main tools to the signed-in user through the settings session. Review their permissions first.
+   Set `"settings_main": "only"` to give the page the main connection without admin access.
+   Both modes grant all main tools to the signed-in user. Review their permissions first.
+   Use `"only"` for hosted Chat. Its main tools include contact changes.
+   Its admin tools can read exports by server path and delete a channel from the index.
+   Hiding a button does not restrict a connection.
    Check the routes with `--check`. The host validates each connection separately.
 3. Register a confidential OAuth client with the provider. Use the site's `/callback` as its exact redirect URI.
    Enable authorization code with S256 PKCE and HTTP Basic client authentication.

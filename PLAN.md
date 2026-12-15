@@ -109,7 +109,9 @@ The [repeatable trials](TESTING.md) cover the following cases on Linux.
   The second account still had an empty room after reload.
 - History refresh and Chat search use the main connection. The operator must enable it separately for each settings page backend.
   Chrome refreshed an empty History index. Only the first account could find and open a synthetic Signal message.
-  The host rejected requests for the Botparty main connection and the private Chat import connection.
+  The host rejected the Botparty main connection. Both the site and gateway denied Chat admin and ingest access.
+  Chat needs only the main connection. Admin access would let users read exports by server path and delete indexed data.
+  Chrome recovered from a simulated disconnect with Reload. The page omitted unselected tabs and local setup instructions.
 - Botparty, Drive, Signal and Chat ran with synthetic data.
   Drive returned the same tool list locally and through the gateway, including its confirmation marker and consent text.
   Drive waited for an enforced decision and honored refusal despite a client name that claimed local confirmation.
@@ -144,8 +146,8 @@ Keep these suite pages private until the following checks pass.
 
 - Drive uses a desktop OAuth client. The callback goes to the browser's machine, so remote sign-in cannot finish.
   Verify an operator-managed web client, an HTTPS callback and separate user grants before offering Drive.
-- Chat shows tabs for unselected channels. Its connection errors refer users to systemctl.
-  Verify that the Comms page shows only selected services and offers recovery without shell commands.
+- Chat search uses synthetic data. Review contact changes on the main connection and the source of each user's messages.
+  Keep channel setup and Captioner private until their credentials, permissions and retention warnings pass separate checks.
 - History asks for paths on the host and an rclone destination. Verify how users can supply data without server access.
   Check file isolation and archive permissions before enabling these controls.
 

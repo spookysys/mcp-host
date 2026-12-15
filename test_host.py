@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from host import check_users, drafts, unique, write_drafts
+from host import check_users, drafts, settings_doors, unique, write_drafts
 
 
 class Checks(unittest.TestCase):
@@ -83,9 +83,12 @@ class Checks(unittest.TestCase):
         info = site["services"]["hello"]
         info["publish"] = True
         listing = drafts(site)
-        info["settings_main"] = True
-        self.assertEqual(drafts(site), listing)
-        for page, main in ((False, True), (True, 1), ("suite", "false")):
+        self.assertEqual(settings_doors(info), ("admin",))
+        for mode, doors in ((True, ("admin", "main")), ("only", ("main",))):
+            info["settings_main"] = mode
+            self.assertEqual(drafts(site), listing)
+            self.assertEqual(settings_doors(info), doors)
+        for page, main in ((False, True), (False, "only"), (True, 1), ("suite", "false")):
             info.update(settings=page, settings_main=main)
             with self.subTest(page=page, main=main), self.assertRaises(ValueError):
                 drafts(site)

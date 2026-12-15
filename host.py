@@ -62,11 +62,20 @@ def services(site):
             raise ValueError("Supply the listing and first use instructions")
         page = settings_page(name, info)
         main = info.get("settings_main", False)
-        if type(main) is not bool or (main and not page):
-            raise ValueError("Use settings_main: true only with an enabled settings page")
+        if (type(main) is not bool and main != "only") or (main and not page):
+            raise ValueError("Use true or 'only' for settings_main with an enabled page")
         if type(info["publish"]) is not bool:
             raise ValueError("Set publish to true or false")
     return entries
+
+
+def settings_doors(info):
+    if not info["settings"]:
+        return ()
+    main = info.get("settings_main", False)
+    if main == "only":
+        return ("main",)
+    return ("admin", "main") if main else ("admin",)
 
 
 def endpoint(origin, name):

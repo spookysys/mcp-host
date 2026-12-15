@@ -12,7 +12,7 @@ from urllib.parse import urlencode
 
 from aiohttp import ClientError, ClientSession, WSMsgType, web
 
-from host import card_id, endpoint, settings_page
+from host import card_id, endpoint, settings_doors, settings_page
 from transport import GatewayConnector, bridge
 
 COOKIE = "__Host-settings"
@@ -56,7 +56,7 @@ class Settings:
             for name, info in access.services.items()
             if info["settings"]
         }
-        self.main = {name for name in self.pages if access.services[name].get("settings_main")}
+        self.doors = {name: settings_doors(access.services[name]) for name in self.pages}
         self.sessions = {}
         self.flows = {}
         for key in ("authorization", "token"):
@@ -251,7 +251,8 @@ class Settings:
             return self.start_login(request, page_url(name, request.query))
         nav = f'<nav><a href="/">My services</a>{SIGN_OUT}</nav>'
         members = [k for k, folder in self.pages.items() if folder == self.pages[name]]
-        main = " ".join(k for k in members if k in self.main)
+        admin = " ".join(k for k in members if "admin" in self.doors[k])
+        main = " ".join(k for k in members if "main" in self.doors[k])
         try:
             files = self.check_page(self.pages[name])
         except OSError:
@@ -266,14 +267,15 @@ class Settings:
         return page(
             nav,
             f"""{styles}
-<script type="module" src="/wire.js" data-services="{" ".join(members)}" data-main="{main}"></script>""",
+<script type="module" src="/wire.js" data-admin="{admin}" data-main="{main}"></script>""",
         )
 
     async def wire(self, request):
         name = self.service(request)
-        if "door" in request.match_info:
-            if name not in self.main:
-                raise web.HTTPNotFound()
+        door = request.match_info.get("door", "admin")
+        if door not in self.doors[name]:
+            raise web.HTTPNotFound()
+        if door == "main":
             name += "/main"
         if request.headers.get("Origin") != self.access.origin:
             raise web.HTTPForbidden()

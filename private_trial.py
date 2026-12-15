@@ -20,6 +20,7 @@ from aiohttp.test_utils import TestServer, make_mocked_request
 
 from access import Access
 from suite_trial import import_history
+from transport import GatewayConnector
 from trial import initialize, local
 
 HERE = Path(__file__).resolve().parent
@@ -150,7 +151,7 @@ def trial_site(suite):
                 "description": "Private trial",
                 "first_use": "Review your settings.",
                 "settings": True if name == "chat" else "essentials",
-                "settings_main": name in ("history", "chat"),
+                "settings_main": "only" if name == "chat" else name == "history",
                 "publish": False,
             }
     return site
@@ -196,6 +197,10 @@ async def workers(root, binary, suite):
     async with AsyncExitStack() as stack:
         gateways, _ = await accounts(stack, root, binary, suite)
         if suite:
+            async with ClientSession(connector=GatewayConnector(root, 1001)) as gateway:
+                for path in ("/settings/chat", "/settings/chat/ingest"):
+                    async with gateway.get("http://localhost" + path) as reply:
+                        assert reply.status == 404
             signal = root / "chat_signald"
             shutil.copy(suite / signal.name, signal)
             signal.chmod(0o755)

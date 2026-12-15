@@ -194,6 +194,10 @@ async def check_refusals(chrome, page, other, origin, cert, tools):
 
 async def search_chat(page, count):
     await page.get_by_text("1 conversation" if count else "0 conversations", exact=True).wait_for()
+    assert await page.get_by_role("tab").count() == 0
+    assert not await page.evaluate('mcpPageHost.available("chat", "admin")')
+    body = await page.locator("body").inner_text()
+    assert not any(term in body for term in ("Developer info", "Import & cleanup", "systemctl"))
     await page.get_by_role("searchbox").fill("moonflower")
     await page.get_by_role("button", name="Search", exact=True).click()
     await page.get_by_text("1 result" if count else "0 results", exact=True).wait_for()
@@ -351,7 +355,7 @@ async def trial(root, binary, tools, suite):
             await check_refusals(chrome, page, other, origin, cert, tools)
             await other.get_by_text("Sign out", exact=True).click()
             await other.close()
-            for path in ("botparty/main", "chat/ingest"):
+            for path in ("botparty/main", "chat/ingest", "chat"):
                 assert (
                     await page.evaluate("path => fetch('/wire/' + path).then(r => r.status)", path)
                     == 404
@@ -362,7 +366,23 @@ async def trial(root, binary, tools, suite):
             await page.get_by_role("button", name="Read what is new").click()
             await last.filter(has_not_text=previous).wait_for()
             await page.screenshot(path=tools / "history.png", full_page=True)
-            await page.goto(origin + "/settings/chat")
+            async def interrupt(socket):
+                if offline:
+                    async def disconnect(_):
+                        await socket.close()
+
+                    socket.on_message(disconnect)
+                else:
+                    socket.connect_to_server()
+
+            offline = True
+            await page.route_web_socket("**/wire/chat/main", interrupt)
+            await page.goto(origin + "/settings/chat/index.html#signal")
+            await page.get_by_text("Chat is unavailable").wait_for()
+            assert "systemctl" not in await page.locator("body").inner_text()
+            await page.screenshot(path=tools / "chat-retry.png")
+            offline = False
+            await page.get_by_role("button", name="Reload", exact=True).click()
             await search_chat(page, 1)
             await page.screenshot(path=tools / "search.png", full_page=True)
             await page.goto(origin + "/settings/hello")
