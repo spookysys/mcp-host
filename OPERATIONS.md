@@ -84,7 +84,10 @@ Keep the parent under operator control. Use a setgid directory with mode 2710 an
 The access account must be able to connect to the gateway socket. Keep all backend sockets private.
 
 Run the following from the active release as the backend account, under its user service manager.
-Use the same runtime directory as the backend. The check reads declarations without connecting to a daemon.
+Use the same runtime directory as the backend.
+The check reads each executable's declarations. It rejects mismatched service names and duplicate sockets, including private ones.
+It does not check running sockets. Test an actual call after startup.
+Supply `--site` for settings access. Selecting binaries directly enables only agent routes.
 
 ```sh
 python3 expose.py --site /etc/mcp-host/site.json --check

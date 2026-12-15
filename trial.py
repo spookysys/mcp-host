@@ -8,11 +8,12 @@ import sys
 import tempfile
 from contextlib import asynccontextmanager
 from pathlib import Path
+from unittest.mock import patch
 
 import httpx
 from aiohttp.test_utils import TestServer
 
-from expose import application, doors
+from expose import application, doors, endpoints
 
 
 def initialize(version="2025-11-25", name="trial"):
@@ -94,7 +95,35 @@ async def check_private_tool(session, name, arguments):
         raise AssertionError(f"Admin tool exposed: {name}")
 
 
+def check_routes(root):
+    hello = {"main": "mcp-hello.sock", "admin": "mcp-hello-admin.sock"}
+    other = {"main": "mcp-other.sock"}
+    site = {"hello": {"settings": True}, "other": {"settings": False}}
+    binaries = [root / "hellod", root / "otherd"]
+    with patch("expose.doors", side_effect=[hello, other]):
+        assert endpoints(binaries, root, site) == {
+            "/mcp/hello": root / hello["main"],
+            "/settings/hello": root / hello["admin"],
+            "/mcp/other": root / other["main"],
+        }
+    for selection, declarations, error in (
+        (site, [other, hello], "declares the main socket for other"),
+        (site, [{}], "lacks a main socket"),
+        (site, [{"main": hello["main"]}], "lacks the admin socket"),
+        (site, [dict(hello, admin=other["main"])], "unexpected socket"),
+        (None, [hello, {"main": hello["admin"]}], "Duplicate socket"),
+    ):
+        with patch("expose.doors", side_effect=declarations):
+            try:
+                endpoints(binaries, root, selection)
+            except ValueError as exc:
+                assert error in str(exc), exc
+            else:
+                raise AssertionError(declarations)
+
+
 async def trial(binary, root):
+    check_routes(root)
     token = secrets.token_urlsafe()
     socket = root / doors(binary)["main"]
     headers = {"Authorization": "Bearer " + token}

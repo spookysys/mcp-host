@@ -94,7 +94,8 @@ The [repeatable trials](TESTING.md) cover the following cases on Linux.
   Only the first account saw its changed greeting and the synthetic message. Each other service rejected the token.
   The trial also checked recovery after session expiry and sign-out.
   A missing settings script returned a recovery page with a sign-out button. Reloading after restoration worked.
-  The access service can check required files before startup. The gateway checks socket declarations separately.
+  The access service can check required files before startup. The gateway checks each executable against its selected service.
+  The gateway rejected swapped Hello and Chat binaries. Simulated declarations also checked collisions between private and agent sockets.
   The same Hello page also changed the greeting through a private local Cockpit session.
 - A separate [Keycloak trial](OPERATIONS.md#keycloak-example-for-hello) used version 26.8.3 in production mode on loopback.
   Chrome used generated accounts and separate consent prompts for settings and assistant access.

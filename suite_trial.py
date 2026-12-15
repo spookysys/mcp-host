@@ -88,7 +88,7 @@ async def trial(root, binaries):
         shutil.copy(binaries / name, root)
     selected = [root / "botpartyd", root / "chatd", root / "gdrived"]
     routes = endpoints(selected, root)
-    assert {k for k in routes if k.startswith("/mcp/")} == {
+    assert set(routes) == {
         "/mcp/botparty",
         "/mcp/chat",
         "/mcp/gdrive",

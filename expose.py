@@ -227,17 +227,30 @@ def application(endpoints, token=None, proxy_uid=None):
     return app
 
 
-def endpoints(binaries, runtime):
+def endpoints(binaries, runtime, selected=None):
     routes = {}
+    sockets = set()
     for binary in binaries:
         names = doors(binary.resolve())
+        if "main" not in names:
+            raise ValueError(f"{binary} lacks a main socket")
         name = names["main"].removeprefix("mcp-").removesuffix(".sock")
-        path = "/mcp/" + name
-        if path in routes:
-            raise ValueError("Duplicate service")
-        routes[path] = runtime / names["main"]
-        if "admin" in names:
-            routes["/settings/" + name] = runtime / names["admin"]
+        if selected is not None and binary.name != name + "d":
+            raise ValueError(f"{binary} declares the main socket for {name}")
+        for door, socket in names.items():
+            suffix = "" if door == "main" else "-" + door
+            if socket != f"mcp-{name}{suffix}.sock":
+                raise ValueError(f"{binary} declares an unexpected socket for {door}: {socket}")
+            if socket in sockets:
+                raise ValueError(f"Duplicate socket: {socket}")
+            sockets.add(socket)
+        routes["/mcp/" + name] = runtime / names["main"]
+        if selected is not None:
+            for door in settings_doors(selected[name]):
+                if door not in names:
+                    raise ValueError(f"{binary} lacks the {door} socket")
+                path = "/settings/" + name + ("/main" if door == "main" else "")
+                routes[path] = runtime / names[door]
     return routes
 
 
@@ -252,24 +265,17 @@ if __name__ == "__main__":
     parser.add_argument("--socket", type=Path)
     args = parser.parse_args()
     runtime = Path(os.environ["XDG_RUNTIME_DIR"])
-    if args.site and not args.binary:
-        selected = services(read(args.site))
-        routes = endpoints([args.bin_dir / (name + "d") for name in selected], runtime)
-        for name, info in selected.items():
-            if "/mcp/" + name not in routes:
-                parser.error(f"{name} does not declare its own main socket")
-            admin = "/settings/" + name
-            doors = settings_doors(info)
-            if "admin" not in doors:
-                routes.pop(admin, None)
-            elif admin not in routes:
-                parser.error(f"{name} lacks an admin socket")
-            if "main" in doors:
-                routes[admin + "/main"] = routes["/mcp/" + name]
-    elif args.binary and not args.site:
-        routes = endpoints(args.binary, runtime)
-    else:
-        parser.error("Select binaries or a site")
+    try:
+        if args.site and not args.binary:
+            selected = services(read(args.site))
+            binaries = [args.bin_dir / (name + "d") for name in selected]
+            routes = endpoints(binaries, runtime, selected)
+        elif args.binary and not args.site:
+            routes = endpoints(args.binary, runtime)
+        else:
+            parser.error("Select binaries or a site")
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+        parser.error(str(error))
     if args.check:
         for path, target in routes.items():
             print(path, target.name)
