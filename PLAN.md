@@ -87,6 +87,10 @@ The [repeatable trials](TESTING.md) cover the following cases on Linux.
   The trial covered a directory listing, sign-in, permission review, a settings change, an agent call, recovery and sign-out.
   Two fresh SDK clients discovered authorization from the listed URL. Only the first account saw its changed greeting.
   The same Hello page also changed the greeting through a private local Cockpit session.
+- A separate [Keycloak trial](OPERATIONS.md#keycloak-example-for-hello) used version 26.8.3 in production mode on loopback.
+  Chrome used generated accounts and separate consent prompts for settings and assistant access.
+  Two SDK clients started from the listing. Only the first received the changed greeting. Sign-out cleared the settings session.
+  This trial used direct HTTPS, temporary storage and one service. It did not test a public deployment or provider account recovery.
 - A private systemd manager tested Hello installation, activation, a modern backend upgrade and rollback.
   The modern backend answered `server/discover` locally. The gateway still uses the default protocol.
   An upgrade from the older socket template to one with `RemoveOnStop=yes` removed both paths on uninstall.
@@ -104,7 +108,7 @@ The [repeatable trials](TESTING.md) cover the following cases on Linux.
 
 The trials exercise different parts separately. Test the complete deployment with the intended provider, assistant and service versions.
 Verify the host's login keyring, rollback, access policy and network boundaries.
-The test provider accepts synthetic credentials. It does not verify a production identity.
+The development login in `provider.mjs` accepts synthetic credentials. Keep it out of deployments.
 A real public listing requires separate approval.
 
 The agent gateway supports JSON replies for protocols 2025-06-18 and 2025-11-25.

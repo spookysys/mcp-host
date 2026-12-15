@@ -31,6 +31,24 @@ Keep private configuration in `/etc/mcp-host`. Keep secrets out of the checkout 
    Run `python3 host.py check-users /etc/mcp-host/users.json`.
    Verify the actual accounts and permissions separately.
 
+### Keycloak example for Hello
+
+Use the realm issuer and the endpoints from its OpenID Connect discovery document.
+The [Keycloak administration guide](https://www.keycloak.org/docs/latest/server_admin/) describes client scopes and audience mappers.
+
+- Register the settings client and the assistant separately. Enable consent and require S256 PKCE on both.
+  The trial used a public assistant client with a registered redirect URI.
+- Keep the `basic` scope with its subject mapper on both clients. Assign the optional `settings` scope only to the settings client.
+  Assign the optional `mcp` scope only to the assistant.
+- Add two audience mappers to each optional scope. Set the custom audience to the exact resource URL from step 4.
+  Set the client audience to the confidential client that checks tokens.
+  Include both audiences and the subject in access tokens and introspection responses.
+  Include the requested scope in the token scope.
+
+Keycloak rejected introspection when the confidential client was absent from the audience.
+The host also checks the resource URL. Keep each token limited to its intended resource.
+For a suite, test each URL separately. A fixed audience for Hello cannot select another service.
+
 ## Run one gateway per account
 
 Install selected backends as each account with `cargo xtask install hello` in the framework checkout.
