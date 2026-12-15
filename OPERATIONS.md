@@ -29,6 +29,7 @@ Keep private configuration in `/etc/mcp-host`. Keep secrets out of the checkout 
    Replace the example origin throughout. Allow only the settings client to request the settings scope.
    Configure agent clients separately with the provider. Use stable subjects across clients.
    Introspection must return active status, issuer, subject, audience, expiry and scope.
+   Allow for two checks per assistant call. The host checks access before forwarding the call and before returning its result.
 5. Give each person a distinct Linux account and a private home.
    Copy [users.example.json](users.example.json) outside the checkout. Use verified issuer and subject pairs.
    Run `python3 host.py check-users /etc/mcp-host/users.json`.
@@ -118,6 +119,7 @@ Do not expose a backend that needs a local desktop, local file pickers or unveri
 
 - Check `cargo xtask status` in the suite checkout and the service manager's logs.
   A 401 means the client needs valid access. A 503 can indicate a provider or assignment problem.
+  If access ends during a call, the host withholds the result with a 403. Check the outcome before repeating the action.
   If a settings page reports that it is unavailable, repeat the release check. Restore missing files and reload the page.
   For a 502, check the gateway, sockets and backend. Check the outcome before repeating a write.
 - To suspend access, remove the assignment atomically. An empty assignment list fails closed.

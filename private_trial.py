@@ -236,7 +236,10 @@ async def setup(stack, root, binary, caddy):
 
     async def introspect(request):
         token = (await request.post())["token"]
-        return web.json_response(claims.get(token, {"active": False}))
+        answer = web.json_response(claims.get(token, {"active": False}))
+        if token == "withdraw":
+            claims.pop(token, None)
+        return answer
 
     async def exchange(request):
         if (await request.post())["code"] == "cancel":
@@ -472,6 +475,12 @@ for action in (lambda: open(sys.argv[1]), lambda: socket.socket(socket.AF_UNIX).
         if caddy is None:
             await codex_greeting(root, url)
         await post("two", call, sessions["one"], 404)
+        # The provider revokes the grant immediately after the initial access check.
+        tokens["withdraw"] = tokens["one"]
+        withheld = await post("withdraw", call, sessions["one"], 403)
+        assert "Ada" not in withheld.text and "Mcp-Session-Id" not in withheld.headers
+        await post("withdraw", call, sessions["one"], 401)
+        await post("two", call, sessions["two"])
         # The browser trial checks login. Here we exercise a live settings connection across UIDs.
         tokens["page"] = dict(tokens["one"], aud=access.origin + "/settings", scope="settings")
         callback = access.origin + "/callback"

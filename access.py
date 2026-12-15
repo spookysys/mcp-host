@@ -110,9 +110,16 @@ class Access:
         if len(auth) == 1 and auth[0].startswith("Bearer "):
             # A grant can expire or be revoked while the request body arrives.
             body = await request.read()
-            uid = await self.identity(auth[0][7:], resource, "mcp")
+            token = auth[0][7:]
+            uid = await self.identity(token, resource, "mcp")
             if uid:
-                return await self.relay(request, uid, body)
+                reply = await self.relay(request, uid, body)
+                # A call can wait for approval. A fresh login must not replay it.
+                if reply.body and await self.identity(token, resource, "mcp") != uid:
+                    raise web.HTTPForbidden(
+                        text="Access ended. Check whether the action completed before trying again."
+                    )
+                return reply
         meta = self.origin + "/.well-known/oauth-protected-resource" + request.path
         raise web.HTTPUnauthorized(
             headers={"WWW-Authenticate": f'Bearer resource_metadata="{meta}"'}

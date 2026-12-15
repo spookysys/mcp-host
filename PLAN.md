@@ -82,6 +82,8 @@ The [repeatable trials](TESTING.md) cover the following cases on Linux.
   Synthetic introspection responses let the test change access during a session.
   It checked private files and sockets, revocation, assignment removal and independent restarts.
   A simulated upload lost access before its last bytes arrived. The host checked the completed request and denied it.
+  The test provider also revoked a grant immediately after the first check. The host withheld the Hello reply.
+  It returned 403 because a 401 can trigger a new login and a repeat of the original request.
   Signing out during the provider exchange canceled the pending login. A fresh login succeeded.
 - Chrome used the framework's Hello bundle and a development OAuth provider.
   Each draft links to its service card. Chrome checked the directory on desktop and at 360 pixels.
@@ -145,5 +147,6 @@ Keep these suite pages private until the following checks pass.
   Check file isolation and archive permissions before enabling these controls.
 
 Revocation prevents new calls. A call already sent can still complete.
+The host checks access again before returning a response body. It cannot recall data already sent.
 Browser sessions live in one access process. Restarting it requires a new sign-in.
 Keep these constraints in the deployment checks when the design changes.
