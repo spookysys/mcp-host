@@ -1,0 +1,100 @@
+"""Run an independent MCP client against a temporary Hello installation."""
+
+import asyncio
+import os
+import secrets
+import sys
+import tempfile
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import httpx
+from aiohttp.test_utils import TestServer
+
+from expose import application, doors
+
+
+@asynccontextmanager
+async def daemon(binary, root):
+    keyring = root / "secret-tool"
+    if not keyring.is_symlink():
+        keyring.symlink_to("/usr/bin/false")
+    env = {"HOME": str(root), "XDG_RUNTIME_DIR": str(root), "PATH": str(root) + ":" + os.defpath}
+    for kind in ("CONFIG", "STATE", "CACHE", "DATA"):
+        env["XDG_" + kind + "_HOME"] = str(root / kind.lower())
+    socket = root / doors(binary)["main"]
+    socket.unlink(missing_ok=True)
+    process = await asyncio.create_subprocess_exec(binary, env=env)
+    try:
+        for _ in range(100):
+            if process.returncode is not None:
+                raise RuntimeError("Daemon exited")
+            if socket.is_socket():
+                break
+            await asyncio.sleep(0.02)
+        else:
+            raise TimeoutError(binary.name + " did not start")
+        yield process
+    finally:
+        if process.returncode is None:
+            process.kill()
+        await process.wait()
+
+
+@asynccontextmanager
+async def client(url, http):
+    from mcp import ClientSession
+    from mcp.client.streamable_http import streamable_http_client
+
+    async with (
+        streamable_http_client(url, http_client=http) as (read, write, session_id),
+        ClientSession(read, write) as session,
+    ):
+        await session.initialize()
+        yield session, session_id()
+
+
+async def trial(binary, root):
+    from mcp.shared.exceptions import McpError
+
+    token = secrets.token_urlsafe()
+    socket = root / doors(binary)["main"]
+    headers = {"Authorization": "Bearer " + token}
+    async with (
+        TestServer(application({"/mcp": socket}, token)) as server,
+        httpx.AsyncClient(headers=headers, trust_env=False) as http,
+    ):
+        url = str(server.make_url("/mcp"))
+        async with daemon(binary, root):
+            async with client(url, http) as (a, first), client(url, http) as (b, second):
+                assert first and second and first != second
+                tools = await a.list_tools()
+                assert {tool.name for tool in tools.tools} == {"greet", "uptime"}
+                replies = await asyncio.gather(
+                    *(c.call_tool("greet", {"name": "Ada"}) for c in (a, b))
+                )
+                assert all(r.content[0].text == "Hello, Ada!" for r in replies)
+                try:
+                    await a.call_tool("set_greeting", {"word": "Oops"})
+                except McpError as error:
+                    assert "no such tool" in str(error)
+                else:
+                    raise AssertionError("Admin tool exposed")
+            assert (await http.delete(url, headers={"Mcp-Session-Id": first})).status_code == 404
+        init = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {"protocolVersion": "2025-11-25"},
+        }
+        assert (await http.post(url, json=init)).status_code == 502
+        async with daemon(binary, root), client(url, http) as (session, _):
+            assert (await session.call_tool("greet", {"name": "Ada"})).content[
+                0
+            ].text == "Hello, Ada!"
+        print("Hello, Ada! Separate sessions, admin denial, disconnect and restart passed.")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as directory:
+        asyncio.run(trial(Path(sys.argv[1]).resolve(), Path(directory)))

@@ -1,9 +1,9 @@
-#!/usr/bin/env python3
 """Check a private deployment plan and print public MCP Registry drafts."""
 
 import argparse
 import json
 import re
+from pathlib import Path
 from urllib.parse import urlsplit
 
 
@@ -24,7 +24,41 @@ def check_users(users):
         accounts.add(uid)
 
 
+def read(path):
+    return json.loads(Path(path).read_text(encoding="utf-8"), object_pairs_hook=unique)
+
+
+def services(site):
+    entries = site["services"]
+    if not isinstance(entries, dict) or not entries:
+        raise ValueError("Select at least one service")
+    origin = urlsplit(site["origin"])
+    if (
+        origin.scheme != "https"
+        or not origin.hostname
+        or origin.username is not None
+        or site["origin"] != "https://" + origin.netloc
+    ):
+        raise ValueError("Use an HTTPS origin without a path")
+    for name, info in entries.items():
+        if not re.fullmatch(r"[a-zA-Z0-9_-]+", name):
+            raise ValueError("Invalid service name")
+        if not all(
+            isinstance(info[k], str) and info[k].strip()
+            for k in ("title", "description", "first_use")
+        ):
+            raise ValueError("Supply the listing and first use instructions")
+        if type(info["settings"]) is not bool or type(info["publish"]) is not bool:
+            raise ValueError("Set settings and publish to true or false")
+    return entries
+
+
 def drafts(servers):
+    if isinstance(servers, dict):
+        servers = [
+            dict(info, url=servers["origin"] + "/mcp/" + name)
+            for name, info in services(servers).items()
+        ]
     if not isinstance(servers, list) or not servers:
         raise ValueError("Supply at least one server")
     names, urls, result = set(), set(), []
@@ -42,17 +76,27 @@ def drafts(servers):
         ):
             raise ValueError("Use a plain HTTPS endpoint without credentials or parameters")
         host = urlsplit(url).hostname
-        if "." not in host or any(not part for part in host.split(".")):
+        labels = host.split(".")
+        if (
+            len(host) > 253
+            or len(labels) < 2
+            or re.fullmatch(r"[0-9]+|0x[0-9a-f]*", labels[-1])
+            or any(
+                not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in labels
+            )
+        ):
             raise ValueError("Supply a domain name")
         if public["name"] in names or url in urls:
             raise ValueError("Duplicate server name or endpoint")
         names.add(public["name"])
         urls.add(url)
-        result.append({
-            "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-            **public,
-            "remotes": [{"type": "streamable-http", "url": url}],
-        })
+        result.append(
+            {
+                "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+                **public,
+                "remotes": [{"type": "streamable-http", "url": url}],
+            }
+        )
     return result
 
 
@@ -67,6 +111,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["check-users", "draft"])
     parser.add_argument("plan", type=argparse.FileType("r", encoding="utf-8"))
+    parser.add_argument(
+        "--schema", type=Path, help="Validate each draft against a local Registry schema"
+    )
     args = parser.parse_args()
     try:
         data = json.load(args.plan, object_pairs_hook=unique)
@@ -74,7 +121,19 @@ if __name__ == "__main__":
             check_users(data)
             print("Each identity has a distinct UID.")
         else:
-            for draft in drafts(data):
+            listings = drafts(data)
+            if args.schema:
+                try:
+                    import jsonschema
+                except ImportError:
+                    parser.error("Install jsonschema to validate Registry drafts")
+                schema = read(args.schema)
+                try:
+                    for draft in listings:
+                        jsonschema.validate(draft, schema)
+                except (jsonschema.ValidationError, jsonschema.SchemaError) as error:
+                    parser.error(error.message)
+            for draft in listings:
                 print(json.dumps(draft))
     except (ValueError, KeyError, TypeError, OSError) as error:
         parser.error(str(error))

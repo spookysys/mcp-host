@@ -1,0 +1,38 @@
+# Verify a private release
+
+Use a Linux test machine and synthetic accounts. Run the [offline and Hello checks](README.md#available-today) first.
+Use a fresh temporary directory for the browser dependencies. Keep it outside the checkout.
+
+```sh
+tools=$(mktemp -d)
+hello=../mcp-daemon/target/debug/hellod
+npm install --prefix "$tools" --no-audit --ignore-scripts oidc-provider@9.16.1
+XDG_DATA_HOME="$tools" bun ../mcp-daemon/ui/build.ts hello
+```
+
+Put a verified [Caddy binary](https://caddyserver.com/download) at `$tools/caddy`.
+Use Python 3.11 or later with aiohttp, httpx and Playwright. Install Chrome and OpenSSL.
+The namespace trial also needs these Python libraries in the system installation for its worker processes, except Playwright.
+Use a host with subordinate UID and GID ranges and the util-linux `unshare` command.
+
+```sh
+timeout -k 5 90 unshare --user --map-auto --map-root-user python3 private_trial.py "$hello" "$tools/caddy"
+timeout -k 5 90 python3 browser_trial.py "$hello" "$tools"
+timeout -k 5 45 uv run --no-project --with 'mcp>=1.20,<2' --with aiohttp python suite_trial.py ~/.local/libexec/mcp
+timeout -k 5 25 sh keyring_trial.sh
+```
+
+- The namespace trial uses two real Linux UIDs and synthetic token responses.
+  It checks isolation, denial, revocation, backend failure and restarts. It needs no permanent accounts.
+- The browser trial uses Caddy, a local OAuth provider, a development login and a temporary certificate.
+  It tests the real authorization code flow. The login accepts synthetic credentials. Never deploy that provider configuration.
+  Inspect the screenshots under `$tools`. Remove the temporary directory after the checks.
+- The suite trial needs the default builds of Botparty, Drive, Chat and Signal.
+  It copies binaries without desktop helpers. It uses isolated storage and an empty keyring.
+  It checks an enforced refusal, private Signal import, search after restart and the Botparty roster.
+- The keyring trial needs GNOME Keyring, secret-tool, gdbus and dbus-run-session.
+  It unlocks a disposable keyring twice. Check the actual host's login and unlock policy separately.
+
+Before enabling a service, review local file access, external providers and every sensitive action.
+Test that the intended person sees the exact action and can reject it.
+Verify account recovery with the selected provider. Test each supported assistant against the private endpoint.

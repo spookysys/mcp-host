@@ -1,0 +1,239 @@
+"""Browser sign-in and private access to application settings."""
+
+import asyncio
+import base64
+import hashlib
+import secrets
+import time
+from html import escape
+from pathlib import Path
+from urllib.parse import urlencode
+
+from aiohttp import ClientError, ClientSession, WSMsgType, web
+
+from transport import GatewayConnector, bridge
+
+COOKIE = "__Host-settings"
+FLOW = "__Host-login"
+
+
+def cookie(reply, name, value, seconds):
+    reply.set_cookie(name, value, max_age=seconds, secure=True, httponly=True, samesite="Lax")
+
+
+def page(body, assets=""):
+    return web.Response(
+        content_type="text/html",
+        headers={
+            "Cache-Control": "no-store",
+            "Referrer-Policy": "same-origin",
+            "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        },
+        text=f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My services</title><link rel="stylesheet" href="/site.css">{assets}</head>
+<body>{body}</body></html>""",
+    )
+
+
+class Settings:
+    def __init__(self, access, config):
+        self.access = access
+        self.config = config
+        self.resource = access.origin + "/settings"
+        self.callback = access.origin + "/callback"
+        self.sessions = {}
+        self.flows = {}
+        for key in ("authorization", "token"):
+            if not config[key].startswith("https://"):
+                raise ValueError("Use HTTPS for sign-in")
+
+    def routes(self, app):
+        app.router.add_get("/", self.home)
+        app.router.add_get("/login", self.login)
+        app.router.add_get("/callback", self.finish)
+        app.router.add_post("/logout", self.logout)
+        app.router.add_get("/settings/{service}", self.view)
+        app.router.add_get("/wire/{service}", self.wire)
+        app.router.add_get("/assets/{service}/{file:main.js|style.css}", self.asset)
+        app.router.add_get("/site.css", self.static)
+        app.router.add_get("/wire.js", self.static)
+
+    async def static(self, request):
+        return web.FileResponse(Path(__file__).with_name(request.path[1:]))
+
+    def service(self, request):
+        name = request.match_info["service"]
+        if not self.access.services.get(name, {}).get("settings"):
+            raise web.HTTPNotFound()
+        return name
+
+    async def asset(self, request):
+        name = self.service(request)
+        if not await self.account(request):
+            raise web.HTTPForbidden()
+        return web.FileResponse(
+            Path(self.config["assets"]) / name / request.match_info["file"],
+            headers={"Cache-Control": "private, no-store"},
+        )
+
+    async def home(self, request):
+        signed_in = await self.account(request)
+        cards = []
+        for name, info in self.access.services.items():
+            if not (signed_in or info["publish"]):
+                continue
+            url = escape(self.access.origin) + "/mcp/" + name
+            link = (
+                f'<a href="/settings/{name}">Configure {escape(info["title"])}</a>'
+                if info["settings"]
+                else ""
+            )
+            cards.append(f"""<article><h2>{escape(info["title"])}</h2>
+<p>{escape(info["description"])}</p><p>Add this address to your assistant. Sign in and review the permissions it requests.</p>
+<code>{url}</code><p>{escape(info["first_use"])}</p>
+{link}</article>""")
+        account = (
+            '<form method="post" action="/logout"><button>Sign out</button></form>'
+            if signed_in
+            else '<a href="/login">Sign in to see your services</a>'
+        )
+        return page(
+            '<main class="services"><h1>My services</h1>' + account + "".join(cards) + "</main>"
+        )
+
+    async def login(self, request):
+        name = request.query.get("service")
+        if name is not None and not self.access.services.get(name, {}).get("settings"):
+            raise web.HTTPNotFound()
+        now = time.monotonic()
+        self.flows = {k: v for k, v in self.flows.items() if v[0] > now}
+        if len(self.flows) >= 1024:
+            raise web.HTTPTooManyRequests()
+        state = secrets.token_urlsafe()
+        verifier = secrets.token_urlsafe(48)
+        challenge = (
+            base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest())
+            .decode()
+            .rstrip("=")
+        )
+        self.flows[state] = (now + 300, verifier, name)
+        query = urlencode(
+            {
+                "response_type": "code",
+                "client_id": self.config["client_id"],
+                "redirect_uri": self.callback,
+                "resource": self.resource,
+                "scope": "settings",
+                "state": state,
+                "code_challenge": challenge,
+                "code_challenge_method": "S256",
+            }
+        )
+        reply = web.HTTPFound(self.config["authorization"] + "?" + query)
+        cookie(reply, FLOW, state, 300)
+        raise reply
+
+    async def finish(self, request):
+        state = request.cookies.get(FLOW)
+        if not state or request.query.get("state") != state:
+            raise web.HTTPForbidden()
+        flow = self.flows.pop(state, None)
+        if not flow or flow[0] < time.monotonic() or "code" not in request.query:
+            return self.recover()
+        _, verifier, name = flow
+        data = {
+            "grant_type": "authorization_code",
+            "code": request.query["code"],
+            "redirect_uri": self.callback,
+            "resource": self.resource,
+            "code_verifier": verifier,
+        }
+        try:
+            async with self.access.http.post(
+                self.config["token"], auth=self.access.auth, data=data, allow_redirects=False
+            ) as response:
+                if response.status != 200:
+                    return self.recover()
+                token = (await response.json())["access_token"]
+            uid = await self.access.identity(token, self.resource, "settings")
+        except (ClientError, OSError, KeyError, TypeError, ValueError):
+            return self.recover()
+        if not uid:
+            return self.recover()
+        now = time.monotonic()
+        self.sessions = {k: v for k, v in self.sessions.items() if v[0] > now}
+        key = secrets.token_urlsafe()
+        self.sessions.pop(request.cookies.get(COOKIE), None)
+        self.sessions[key] = (now + 3600, token, uid)
+        reply = web.HTTPFound("/settings/" + name if name else "/")
+        cookie(reply, COOKIE, key, 3600)
+        cookie(reply, FLOW, "", 0)
+        raise reply
+
+    def recover(self):
+        return page(
+            '<main class="services"><h1>Sign-in did not finish</h1>'
+            '<p>Check that you used the invited account.</p><a href="/">Try again</a></main>'
+        )
+
+    async def account(self, request):
+        key = request.cookies.get(COOKIE)
+        session = self.sessions.get(key)
+        if session:
+            until, token, uid = session
+            if (
+                until > time.monotonic()
+                and await self.access.identity(token, self.resource, "settings") == uid
+                and key in self.sessions
+            ):
+                return uid
+            self.sessions.pop(key, None)
+        return None
+
+    async def logout(self, request):
+        if request.headers.get("Origin") != self.access.origin:
+            raise web.HTTPForbidden()
+        self.sessions.pop(request.cookies.get(COOKIE), None)
+        reply = web.HTTPSeeOther("/")
+        cookie(reply, COOKIE, "", 0)
+        raise reply
+
+    async def view(self, request):
+        name = self.service(request)
+        if not await self.account(request):
+            raise web.HTTPFound("/login?service=" + name)
+        return page(
+            """<nav><a href="/">My services</a>
+<form method="post" action="/logout"><button>Sign out</button></form></nav>""",
+            f"""<link rel="stylesheet" href="/assets/{name}/style.css">
+<script type="module" src="/wire.js"></script>""",
+        )
+
+    async def wire(self, request):
+        name = self.service(request)
+        if request.headers.get("Origin") != self.access.origin:
+            raise web.HTTPForbidden()
+        uid = await self.account(request)
+        if not uid:
+            raise web.HTTPForbidden()
+        async with (
+            ClientSession(connector=GatewayConnector(self.access.sockets, uid)) as http,
+            http.ws_connect("http://localhost/settings/" + name) as remote,
+        ):
+            browser = web.WebSocketResponse()
+            await browser.prepare(request)
+
+            async def forward(source, target):
+                async for msg in source:
+                    if msg.type != WSMsgType.TEXT or await self.account(request) != uid:
+                        return
+                    await target.send_str(msg.data)
+
+            async def watch():
+                while await self.account(request) == uid:
+                    await asyncio.sleep(10)
+
+            await bridge(forward(browser, remote), forward(remote, browser), watch())
+            await browser.close()
+            return browser

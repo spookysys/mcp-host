@@ -1,0 +1,20 @@
+{
+  "origin": "https://mcp.example.org",
+  "issuer": "https://login.example.org",
+  "authorization": "https://login.example.org/auth",
+  "token": "https://login.example.org/token",
+  "introspection": "https://login.example.org/token/introspection",
+  "client_id": "settings",
+  "assets": "/srv/mcp/pages",
+  "services": {
+    "hello": {
+      "title": "Hello",
+      "description": "Choose how your assistant greets you.",
+      "first_use": "Try asking your assistant to greet Ada.",
+      "settings": true,
+      "publish": false,
+      "name": "org.example/hello",
+      "version": "1.0.0"
+    }
+  }
+}

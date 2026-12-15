@@ -14,20 +14,44 @@ class Checks(unittest.TestCase):
         check_users(self.users)
         a, b = self.users
         check_users([a, dict(b, subject=a["subject"], issuer="https://other.example")])
-        for change in (dict(uid=0), dict(uid=True), dict(uid=a["uid"]), dict(subject=a["subject"])):
+        for change in ({"uid": 0}, {"uid": True}, {"uid": a["uid"]}, {"subject": a["subject"]}):
             with self.assertRaises(ValueError):
                 check_users([a, dict(b, **change)])
 
     def test_only_public_fields(self):
         self.servers[0]["notes"] = "private"
-        listing, = drafts(self.servers)
+        (listing,) = drafts(self.servers)
         self.assertEqual(set(listing), {"$schema", "name", "description", "version", "remotes"})
         self.assertEqual(listing["remotes"][0]["url"], self.servers[0]["url"])
         self.assertEqual(drafts([self.servers[1]]), [])
 
+    def test_domain(self):
+        def draft(domain):
+            return drafts([dict(self.servers[0], url=f"https://{domain}/hello")])
+
+        longest = ("a" * 63 + ".") * 3 + "b" * 61
+        for valid in ("a.b", "mcp-1.example", longest):
+            self.assertTrue(draft(valid))
+        for invalid in (
+            "127.0.0.1",
+            "127.1",
+            "0x7f.0x1",
+            "a..b",
+            "-a.b",
+            "a-.b",
+            "a" * 64 + ".example",
+            longest + "a",
+        ):
+            with self.subTest(domain=invalid), self.assertRaises(ValueError):
+                draft(invalid)
+
     def test_ambiguous_or_unsafe_input(self):
         a = self.servers[0]
-        for url in ("http://example.org/a", "https://user@example.org/a", "https://example.org/a?key=x"):
+        for url in (
+            "http://example.org/a",
+            "https://user@example.org/a",
+            "https://example.org/a?key=x",
+        ):
             with self.assertRaises(ValueError):
                 drafts([dict(a, url=url)])
         with self.assertRaises(ValueError):
@@ -36,3 +60,25 @@ class Checks(unittest.TestCase):
             drafts([dict(a, publish="yes")])
         with self.assertRaises(ValueError):
             json.loads('{"publish":false,"publish":true}', object_pairs_hook=unique)
+
+    def test_site_listing(self):
+        site = json.loads(Path("site.example.json").read_text())
+        self.assertEqual(drafts(site), [])
+        site["services"]["hello"]["publish"] = True
+        (listing,) = drafts(site)
+        self.assertEqual(listing["remotes"][0]["url"], "https://mcp.example.org/mcp/hello")
+        self.assertNotIn("issuer", listing)
+        self.assertNotIn("assets", listing)
+        self.assertNotIn("settings", listing)
+        site["services"]["hello"]["settings"] = 1
+        with self.assertRaises(ValueError):
+            drafts(site)
+
+    def test_private_service_does_not_need_registry_metadata(self):
+        site = json.loads(Path("site.example.json").read_text())
+        info = site["services"]["hello"]
+        del info["name"], info["version"]
+        self.assertEqual(drafts(site), [])
+        site["services"]["../other"] = info
+        with self.assertRaises(ValueError):
+            drafts(site)

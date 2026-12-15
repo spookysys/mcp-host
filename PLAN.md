@@ -1,11 +1,11 @@
 # From a local MCP to a hosted service
 
-Start with the [offline tools](README.md#available-today). The steps below describe proposed work.
+Start with the [offline tools](README.md#available-today). Use these steps to verify the full hosting workflow.
 Use the same Hello backend throughout. Keep the trial private and use synthetic accounts.
 
 ## 1. Call Hello through a local gateway
 
-Build `mcp-expose` here. Run it as the user who runs Hello.
+Use `expose.py` for the `mcp-expose` gateway. Run it as the user who runs Hello.
 Use a temporary runtime directory and a loopback listener for the test.
 Give one Streamable HTTP endpoint access to Hello's default Unix socket.
 Check the selection against the backend's `--doors` output. Never expose every socket by discovery.
@@ -40,9 +40,9 @@ Use separate synthetic files to check persistent data isolation. Verify that rev
 
 ## 3. Let people configure their MCPs
 
-Coordinate the shared UI change with `mcp-daemon` before implementing hosted settings.
+Use the framework's `PageHost` interface. Keep the application bundle unchanged.
 
-- The framework should let pages receive a connection and discover available services without Cockpit.
+- The framework lets pages receive a connection and discover services without Cockpit.
   Keep Cockpit as the local default. Supply the actual client name in both protocol modes.
 - Implement the hosted connection here using the framework's `Wire` interface.
   Give the signed-in person a separate settings route with access only to their own approved services.
@@ -53,7 +53,7 @@ Check sign-out, expired access and recovery. Confirm that local Cockpit still wo
 
 ## 4. Deploy one MCP and a suite
 
-Write a short operator guide for installation, updates, status, rollback and removal.
+Follow the [operator guide](OPERATIONS.md) for installation, updates, status, rollback and removal.
 Reuse the framework's installation tools. Derive routes from declared services and explicit selections.
 Repeat the deployment and check that settings survive an update.
 
@@ -64,21 +64,44 @@ Keep unsupported services private until these checks pass.
 
 ## 5. Prepare distribution
 
-Fix the domain check in `host.py` before using drafts for distribution.
-It accepts IPv4 addresses, labels with outer hyphens and labels longer than 63 characters.
-Test these cases and valid boundary lengths to prevent invalid listings.
+Keep the offline domain checks covered by boundary tests.
 
 Generate drafts only for selected services. Validate them against the Registry schema.
 Review each public field and test the connection instructions with a fresh account.
 Follow discovery, sign-in, permissions, setup, first use and recovery without a terminal.
 Keep publication separate. Obtain explicit approval before publishing any listing.
 
-## First implementation goal
+## Verification status
 
-```text
-/goal Implement and verify step 1 of PLAN.md in mcp-host. Use the real, unchanged Hello daemon
-and an independent Streamable HTTP client on loopback. Demonstrate a successful greeting,
-separate concurrent sessions, denied admin access and recovery after a backend failure.
-Add repeatable tests and a short local how-to. Report the exact checks and remaining gaps.
-Stop before external access, account provisioning, framework changes or publication.
-```
+The [repeatable trials](TESTING.md) cover the following cases on Linux.
+
+- The independent Python SDK called the default Hello build. Two sessions stayed separate. Admin calls failed on the agent route.
+- Caddy served HTTPS on loopback. Two Linux UIDs ran independent gateways and daemons inside a temporary user namespace.
+  Synthetic introspection responses let the test change access during a session.
+  It checked private files and sockets, revocation, assignment removal and independent restarts.
+- Chrome used the framework's Hello bundle and a development OAuth provider.
+  The trial covered a directory listing, sign-in, permission review, a settings change, an agent call, recovery and sign-out.
+  The two-user trial checked that a settings change affected only the intended person.
+- Botparty, Drive, Signal and Chat ran with synthetic data.
+  Drive waited for an enforced decision and honored refusal despite a client name that claimed local confirmation.
+  An isolated GNOME keyring retained a synthetic secret across sessions.
+  Reinstalling the same binaries preserved a setting and the searchable Chat index.
+- The example draft passed the Registry schema. The trials do not publish or create external accounts.
+
+## Before opening a site
+
+The trials exercise different parts separately. Test the complete deployment with the intended provider, assistant and service versions.
+Verify the host's login keyring, rollback, access policy and network boundaries.
+The test provider accepts synthetic credentials. It does not verify a production identity.
+A real public listing requires separate approval.
+
+The agent gateway supports JSON replies for protocol 2025-11-25.
+It does not relay server requests or notifications. Do not rely on subscriptions, streaming or the modern build.
+The settings connection uses a separate bidirectional channel.
+Verify each backend's approval behavior, local files and desktop dependencies before enabling it.
+A private Botparty installation needs the daemon alone. Its adjacent desktop helper tried to start during the trial.
+Check the installation layout again if native delivery changes.
+
+Revocation prevents new calls. A call already sent can still complete.
+Browser sessions live in one access process. Restarting it requires a new sign-in.
+Keep these constraints in the deployment checks when the design changes.

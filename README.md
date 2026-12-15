@@ -9,7 +9,7 @@ That includes desktop agents on Windows and macOS that can start SSH.
 The dependency runs one way. `mcp-host` builds on `mcp-daemon`.
 The framework owns the shared UI and Cockpit integration. Each application owns its settings page.
 
-The planned `mcp-expose` gateway will accept authenticated HTTPS requests from cloud clients.
+The `mcp-expose` gateway runs behind an authenticated HTTPS entry point.
 For multiple users, route each verified identity to its own isolated set of single-user daemons.
 Keep the hosted settings transport separate from agent access. Reuse the application's settings page.
 Someone who discovers an MCP in a directory should be able to sign in and configure it without Linux knowledge.
@@ -18,7 +18,23 @@ Developers can use existing tools for server administration. This project also c
 
 ## Available today
 
-The gateway and hosted settings pages are still proposals.
+Start with a private trial. See [operations](OPERATIONS.md) for deployment, recovery and publication.
+Run the [integration tests](TESTING.md) before hosting users. The [plan](PLAN.md) records verification limits.
+
+### Try Hello on Linux
+
+Build Hello in the sibling framework checkout with `cargo build -p hello`.
+From this checkout, run the following command with Python 3.11 or later and uv.
+
+```sh
+uv run --no-project --with 'mcp>=1.20,<2' --with aiohttp python trial.py ../mcp-daemon/target/debug/hellod
+```
+
+The trial starts Hello and a gateway on loopback. Expect `Hello, Ada!` and a summary of the checks.
+It removes the temporary sockets on exit. Use the default framework build.
+The gateway currently supports request and reply tools. It does not forward server notifications or requests.
+
+### Offline checks
 
 Run the independent checks with Python 3.9 or later. They work offline.
 

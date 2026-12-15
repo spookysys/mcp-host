@@ -1,0 +1,368 @@
+"""Private HTTPS trial. Run in a disposable Linux user namespace."""
+
+import asyncio
+import json
+import os
+import secrets
+import shutil
+import socket
+import ssl
+import subprocess
+import sys
+import tempfile
+import time
+from contextlib import AsyncExitStack, asynccontextmanager
+from pathlib import Path
+
+import httpx
+from aiohttp import ClientSession, WSMsgType, web
+from aiohttp.test_utils import TestServer
+
+from access import Access
+
+HERE = Path(__file__).resolve().parent
+INIT = {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {
+        "protocolVersion": "2025-11-25",
+        "capabilities": {},
+        "clientInfo": {"name": "trial", "version": "1"},
+    },
+}
+
+
+def free_port():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+async def wait_for(path):
+    for _ in range(250):
+        if path.is_socket():
+            return
+        await asyncio.sleep(0.02)
+    raise TimeoutError(path.name)
+
+
+@asynccontextmanager
+async def run(root, *command, uid=None):
+    home = root / str(uid) / "private" if uid else root
+    env = {"PATH": os.defpath, "HOME": str(home), "XDG_RUNTIME_DIR": str(home)}
+    process = await asyncio.create_subprocess_exec(
+        *command,
+        cwd=root,
+        env=env,
+        **({"user": uid, "group": uid, "extra_groups": []} if uid else {}),
+        stdout=subprocess.DEVNULL,
+    )
+    try:
+        yield process
+    finally:
+        if process.returncode is None:
+            process.kill()
+        await process.wait()
+
+
+def certificate(root):
+    cert = root / "cert.pem"
+    key = root / "key.pem"
+    subprocess.run(
+        [
+            "openssl",
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-days",
+            "1",
+            "-subj",
+            "/CN=localhost",
+            "-addext",
+            "subjectAltName=IP:127.0.0.1",
+            "-keyout",
+            key,
+            "-out",
+            cert,
+        ],
+        check=True,
+        timeout=10,
+        stderr=subprocess.DEVNULL,
+    )
+    os.environ["SSL_CERT_FILE"] = str(cert)
+    os.environ["MCP_CLIENT_SECRET"] = secrets.token_urlsafe(48)
+    return cert, key
+
+
+async def serve(stack, app, path):
+    runner = web.AppRunner(app, access_log=None)
+    await runner.setup()
+    stack.push_async_callback(runner.cleanup)
+    await web.UnixSite(runner, str(path)).start()
+
+
+async def serve_site(stack, root, caddy, access):
+    cert, key = root / "cert.pem", root / "key.pem"
+    origin = access.origin
+    listener = root / "access.sock"
+    await serve(stack, access.application(), listener)
+    conf = root / "Caddyfile"
+    conf.write_text(f"""{{
+    admin off
+    auto_https off
+}}
+{origin} {{
+    bind 127.0.0.1
+    tls {cert} {key}
+    reverse_proxy unix/{listener}
+}}
+""")
+    await stack.enter_async_context(run(root, caddy, "run", "--config", conf))
+    http = await stack.enter_async_context(
+        httpx.AsyncClient(
+            verify=ssl.create_default_context(cafile=str(cert)), trust_env=False, timeout=5
+        )
+    )
+    for _ in range(100):
+        try:
+            meta = await http.get(origin + "/.well-known/oauth-protected-resource/mcp/hello")
+            assert meta.json()["resource"] == origin + "/mcp/hello"
+            break
+        except httpx.ConnectError:
+            await asyncio.sleep(0.04)
+    else:
+        raise TimeoutError("Caddy did not start")
+    return http
+
+
+async def setup(stack, root, binary, caddy):
+    print("Starting isolated daemons", flush=True)
+    root.chmod(0o755)
+    os.umask(0o077)
+    for file in ("host.py", "expose.py", "transport.py"):
+        shutil.copy(HERE / file, root)
+        (root / file).chmod(0o644)
+    hello = root / "hellod"
+    shutil.copy(binary, hello)
+    hello.chmod(0o755)
+    users = root / "users.json"
+    shutil.copy(HERE / "users.example.json", users)
+    gateways = {}
+    daemons = {}
+    for uid in (1001, 1002):
+        folder = root / str(uid)
+        folder.mkdir()
+        folder.chmod(0o711)
+        home = folder / "private"
+        home.mkdir(mode=0o700)
+        (home / "data").write_text(str(uid))
+        for path in (folder, home, home / "data"):
+            os.chown(path, uid, uid)
+        daemons[uid] = await stack.enter_async_context(run(root, hello, uid=uid))
+        await wait_for(home / "mcp-hello-admin.sock")
+        gateways[uid] = await start_gateway(stack, root, uid)
+
+    cert, key = certificate(root)
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain(cert, key)
+    origin = f"https://127.0.0.1:{free_port()}"
+    resource = origin + "/mcp/hello"
+    claims = {}
+    issuer = "https://login.example.org"
+
+    async def introspect(request):
+        token = (await request.post())["token"]
+        return web.json_response(claims.get(token, {"active": False}))
+
+    provider = web.Application()
+    provider.router.add_post("/introspect", introspect)
+    server = TestServer(provider)
+    await server.start_server(ssl=tls)
+    stack.push_async_callback(server.close)
+    config = {
+        "origin": origin,
+        "issuer": issuer,
+        "client_id": "trial",
+        "services": json.loads((HERE / "site.example.json").read_text())["services"],
+        "introspection": f"https://127.0.0.1:{server.port}/introspect",
+    }
+    config.update(assets=str(root), authorization=issuer + "/auth", token=issuer + "/token")
+    access = Access(config, users, root)
+    http = await serve_site(stack, root, caddy, access)
+    return http, resource, claims, gateways, daemons, access
+
+
+async def start_gateway(stack, root, uid):
+    path = root / str(uid) / "gateway.sock"
+    path.unlink(missing_ok=True)
+    proc = await stack.enter_async_context(
+        run(
+            root,
+            "/usr/bin/python3",
+            "-B",
+            "expose.py",
+            "--socket",
+            path,
+            "--proxy-uid",
+            "0",
+            root / "hellod",
+            uid=uid,
+        )
+    )
+    await wait_for(path)
+    return proc
+
+
+async def trial(root, binary, caddy):
+    async with AsyncExitStack() as stack:
+        http, url, tokens, gateways, daemons, access = await setup(stack, root, binary, caddy)
+        for sub in ("one", "two", "unknown", "expired", "wrong"):
+            tokens[sub] = {
+                "active": True,
+                "iss": "https://login.example.org",
+                "sub": sub,
+                "exp": time.time() + 300,
+                "aud": url,
+                "scope": "mcp",
+            }
+        tokens["expired"].update(sub="one", exp=1)
+        tokens["wrong"].update(sub="one", aud="other")
+
+        async def post(user, msg=INIT, session=None, status=200):
+            headers = {"Authorization": "Bearer " + user, "X-User-Id": "1002"} if user else {}
+            if session:
+                headers["Mcp-Session-Id"] = session
+            response = await http.post(url, headers=headers, json=msg)
+            assert response.status_code == status, (
+                status,
+                response.status_code,
+                response.text[:100],
+            )
+            return response
+
+        print("Verifying access", flush=True)
+        for user in ("", "unknown", "expired", "wrong", "invalid"):
+            await post(user, status=401)
+        call = {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {"name": "greet", "arguments": {"name": "Ada"}},
+        }
+        sessions = {}
+        for uid, sub in ((1001, "one"), (1002, "two")):
+            home = root / str(uid) / "private"
+            reader, writer = await asyncio.open_unix_connection(home / "mcp-hello-admin.sock")
+            for msg in (
+                INIT,
+                {
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "method": "tools/call",
+                    "params": {"name": "set_greeting", "arguments": {"word": sub}},
+                },
+            ):
+                writer.write(json.dumps(msg).encode() + b"\n")
+                assert "result" in json.loads(await reader.readline())
+            writer.close()
+            await writer.wait_closed()
+            sessions[sub] = (await post(sub)).headers["Mcp-Session-Id"]
+            response = await post(sub, call, sessions[sub])
+            assert response.json()["result"]["content"][0]["text"] == sub + ", Ada!"
+            other = root / str(2003 - uid) / "private"
+            code = """import socket, sys
+for action in (lambda: open(sys.argv[1]), lambda: socket.socket(socket.AF_UNIX).connect(sys.argv[2])):
+    try:
+        action()
+    except PermissionError:
+        continue
+    raise AssertionError('Cross-account access')
+"""
+            async with run(
+                root,
+                "/usr/bin/python3",
+                "-c",
+                code,
+                other / "data",
+                other / "mcp-hello.sock",
+                uid=uid,
+            ) as probe:
+                assert await probe.wait() == 0
+        await post("two", call, sessions["one"], 404)
+        # The browser trial checks login. Here we exercise a live settings connection across UIDs.
+        tokens["page"] = dict(tokens["one"], aud=access.origin + "/settings", scope="settings")
+        key = secrets.token_urlsafe()
+        access.settings.sessions[key] = (time.monotonic() + 60, "page", 1001)
+        await post("page", status=401)
+        async with (
+            ClientSession(cookies={"__Host-settings": key}) as browser,
+            browser.ws_connect(
+                access.origin + "/wire/hello",
+                origin=access.origin,
+                ssl=ssl.create_default_context(cafile=str(root / "cert.pem")),
+            ) as wire,
+        ):
+            await wire.send_json(INIT)
+            assert "result" in await wire.receive_json()
+            await wire.send_json(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "method": "tools/call",
+                    "params": {"name": "set_greeting", "arguments": {"word": "Changed"}},
+                }
+            )
+            assert "result" in await wire.receive_json()
+            for sub, expected in (("one", "Changed"), ("two", "two")):
+                result = await post(sub, call, sessions[sub])
+                assert result.json()["result"]["content"][0]["text"] == expected + ", Ada!"
+            tokens["page"]["active"] = False
+            await wire.send_json(call)
+            assert (await wire.receive(timeout=5)).type == WSMsgType.CLOSE
+        users = root / "users.json"
+        original = users.read_text()
+        users.write_text(json.dumps(json.loads(original)[1:]))
+        await post("one", call, sessions["one"], 401)
+        await post("two", call, sessions["two"])
+        users.write_text(original)
+        tokens["one"]["active"] = False
+        await post("one", call, sessions["one"], 401)
+        await post("two", call, sessions["two"])
+        gateways[1001].kill()
+        await gateways[1001].wait()
+        await start_gateway(stack, root, 1001)
+        await post("one", status=401)
+        tokens["one"]["active"] = True
+        await post("one", call, sessions["one"], 404)
+        fresh = (await post("one")).headers["Mcp-Session-Id"]
+        assert (await post("one", call, fresh)).json()["result"]["content"][0][
+            "text"
+        ] == "Changed, Ada!"
+        daemons[1001].kill()
+        await daemons[1001].wait()
+        await post("one", status=502)
+        await post("two", call, sessions["two"])
+        home = root / "1001" / "private"
+        for door in ("mcp-hello.sock", "mcp-hello-admin.sock"):
+            (home / door).unlink(missing_ok=True)
+        await stack.enter_async_context(run(root, root / "hellod", uid=1001))
+        await wait_for(home / "mcp-hello-admin.sock")
+        new = (await post("one")).headers["Mcp-Session-Id"]
+        assert (await post("one", call, new)).json()["result"]["content"][0][
+            "text"
+        ] == "Hello, Ada!"
+        assert (home / "data").read_text() == "1001"
+        assert (await post("two", call, sessions["two"])).json()["result"]["content"][0][
+            "text"
+        ] == "two, Ada!"
+        print("HTTPS, two UIDs, private sockets and files, revocation and gateway restart passed.")
+
+
+if __name__ == "__main__":
+    if os.getuid() != 0 or Path("/proc/self/uid_map").read_text().split()[1] == "0":
+        sys.exit("Run in a user namespace with --map-auto --map-root-user")
+    with tempfile.TemporaryDirectory() as tmp:
+        asyncio.run(trial(Path(tmp), Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()))

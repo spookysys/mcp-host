@@ -1,0 +1,111 @@
+# Operate a private site
+
+Use a dedicated Linux test host first. Start with Hello and two synthetic accounts.
+Use only trusted backend binaries and browser bundles. A settings page runs under the site's origin.
+Every assigned identity gets the selected suite. Use a separate site for a different access policy.
+
+## Prepare a release
+
+Use Python 3.11 or later with aiohttp 3.13 or later in the 3.x series.
+Keep each release in a separate directory. These examples use `/srv/mcp/current` for the active release.
+Keep private configuration in `/etc/mcp-host`. Keep secrets out of the checkout and the site file.
+
+1. Copy [site.example.json](site.example.json) to `/etc/mcp-host/site.json`.
+   Set the public HTTPS origin and the provider URLs. Use the provider's metadata.
+2. Add one entry under `services` per selected backend. Use the backend name as the key.
+   Signed-in users see the suite. Only `publish: true` selects a public directory card and a Registry draft.
+   Enable settings only after reviewing the admin tools and the page.
+3. Register a confidential OAuth client with the provider. Use the site's `/callback` as its exact redirect URI.
+   Enable authorization code with S256 PKCE and HTTP Basic client authentication.
+   Give this client introspection access. Keep its secret in the access service's private environment as `MCP_CLIENT_SECRET`.
+4. Register the settings resource at `https://mcp.example.org/settings` with scope `settings`.
+   Register each agent resource at its exact `/mcp/<name>` URL with scope `mcp`.
+   Replace the example origin throughout. Allow only the settings client to request the settings scope.
+   Configure agent clients separately with the provider. Use stable subjects across clients.
+   Introspection must return active status, issuer, subject, audience, expiry and scope.
+5. Give each person a distinct Linux account and a private home.
+   Copy [users.example.json](users.example.json) outside the checkout. Use verified issuer and subject pairs.
+   Run `python3 host.py check-users /etc/mcp-host/users.json`.
+   Verify the actual accounts and permissions separately.
+
+## Run one gateway per account
+
+Install selected backends as each account with `cargo xtask install hello` in the framework checkout.
+For a suite, give its installer the selected backend names together.
+See [installation and removal](https://github.com/spookysys/mcp-daemon#managing-an-installation).
+Ensure the user service manager runs without a desktop login.
+Check the account's own keyring after a fresh start. Never share a keyring between accounts.
+
+Build pages with Bun in the application's UI directory.
+For Hello, run `XDG_DATA_HOME=/srv/mcp/build bun run build.ts hello` in the framework's `ui` directory.
+Place the resulting `cockpit/hello` directory under the site's `assets` directory.
+Use operator-owned files. The hosted shell loads only `main.js` and `style.css`.
+
+Create a dedicated access account. Give the gateway its numeric UID as `ACCESS_UID`.
+For each backend account, prepare `/run/mcp-host/<uid>` at boot.
+Give that account ownership and the access service group permission to traverse the directory.
+Keep the parent under operator control. Use a setgid directory with mode 2710 and a gateway umask of 007.
+The access account must be able to connect to the gateway socket. Keep all backend sockets private.
+
+Run the following from the active release as the backend account, under its user service manager.
+Use the same runtime directory as the backend. The check reads declarations without connecting to a daemon.
+
+```sh
+python3 expose.py --site /etc/mcp-host/site.json --check
+umask 007
+python3 expose.py --site /etc/mcp-host/site.json --proxy-uid "$ACCESS_UID" \
+    --socket "/run/mcp-host/$(id -u)/gateway.sock"
+```
+
+The gateway verifies the caller's Linux UID. The access service verifies the gateway's UID.
+Do not place a socket proxy between these two processes.
+
+## Connect HTTPS
+
+Run the following as the access account. Give only that account and Caddy access to the listener directory.
+Use the same group and setgid arrangement as above, with Caddy as the connecting process.
+
+```sh
+umask 007
+python3 access.py /etc/mcp-host/site.json /etc/mcp-host/users.json /run/mcp-host /run/mcp-edge/access.sock
+```
+
+Point Caddy at the listener. Keep request logs free of credentials, cookies and authorization codes.
+Allow enough time for a person to decide a pending action. Do not retry failed tool calls automatically.
+
+```caddyfile
+mcp.example.org {
+    reverse_proxy unix//run/mcp-edge/access.sock
+}
+```
+
+Test the private site before enabling external access. Check the directory, settings, sign-out and a tool call.
+Test denial with a second identity. See [verification](TESTING.md).
+Use only the default protocol build and request-response tools.
+Do not expose a backend that needs a local desktop, local file pickers or unverified approvals.
+
+## Operate and recover
+
+- Check `cargo xtask status` in the suite checkout and the service manager's logs.
+  A 401 means the client needs valid access. A 503 can indicate a provider or assignment problem.
+  For a 502, check the gateway, sockets and backend. Check the outcome before repeating a write.
+- To revoke access, revoke the grant at the provider or remove the assignment atomically.
+  An empty assignment list fails closed. Requests already sent can finish.
+  End active processes before reassigning an account. Never reuse another person's data directory.
+- For an update, back up application data and configuration privately. Prepare the new release and run the checks.
+  Repeat the backend installation. Switch the active release and restart the gateways and access service.
+  Sign in again. Verify saved settings and both accounts.
+- To roll back, restore the previous release, compatible backend versions and configuration.
+  Follow the application's recovery instructions for any data migration.
+- To retire a site, remove HTTPS routing and revoke the clients. Stop the access service and gateways.
+  Run `cargo xtask uninstall <server>` only for backends that are no longer needed.
+  Keep user data until its owner authorizes deletion.
+
+## Prepare listings
+
+Run `python3 host.py draft /etc/mcp-host/site.json --schema server.schema.json` with the Python jsonschema package.
+Use the [Registry schema](https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json).
+Review each selected line. Save it as `server.json` in its own directory.
+Test the listed URL and first use instructions with a fresh account.
+Obtain explicit approval for each publication. Then follow the [Registry guide](https://modelcontextprotocol.io/registry/remote-servers).
+The draft command never submits a listing.
