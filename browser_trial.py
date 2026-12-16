@@ -189,7 +189,7 @@ async def search_chat(page, count):
     assert not any(term in body for term in ("Developer info", "Import & cleanup", "systemctl"))
     await page.get_by_role("searchbox").fill("moonflower")
     await page.get_by_role("button", name="Search", exact=True).click()
-    await page.get_by_text("1 result" if count else "0 results", exact=True).wait_for()
+    await page.get_by_text(("1 result" if count else "0 results") + ", newest first", exact=True).wait_for()
     if count:
         await page.get_by_text("Synthetic moonflower").first.click()
         await page.locator(".comms-pane").last.get_by_text("Synthetic moonflower").wait_for()
