@@ -55,7 +55,7 @@ async def import_history(root):
         ],
     }
     result = await local(
-        root / "mcp-chat_signal-admin.sock",
+        root / "mcp-comms_signal-admin.sock",
         "tools/call",
         {"name": "import_history", "arguments": batch},
     )
@@ -64,13 +64,13 @@ async def import_history(root):
 
 async def trial(root, binaries):
     token = secrets.token_urlsafe()
-    for name in ("botpartyd", "chatd", "chat_signald", "gdrived"):
+    for name in ("botpartyd", "commsd", "comms_signald", "gdrived"):
         shutil.copy(binaries / name, root)
-    selected = [root / "botpartyd", root / "chatd", root / "gdrived"]
+    selected = [root / "botpartyd", root / "commsd", root / "gdrived"]
     routes = endpoints(selected, root)
     assert set(routes) == {
         "/mcp/botparty",
-        "/mcp/chat",
+        "/mcp/comms",
         "/mcp/gdrive",
     }
     async with (
@@ -95,27 +95,27 @@ async def trial(root, binaries):
                     assert not result["isError"]
                 await check_discovery(root, server, http)
                 if not iteration:
-                    await stack.enter_async_context(daemon(root / "chat_signald", root))
+                    await stack.enter_async_context(daemon(root / "comms_signald", root))
                     await import_history(root)
                 async with client(str(server.make_url("/mcp/botparty")), http) as (room, _):
                     joined = await room.call_tool("join", {"harness": "codex", "name": "Synthetic"})
                     seat = int(joined.content[0].text.split()[1].rstrip(":"))
                     roster = await room.call_tool("roster", {"me": seat})
                     assert "Synthetic" in roster.content[0].text
-                async with client(str(server.make_url("/mcp/chat")), http) as (chat, _):
+                async with client(str(server.make_url("/mcp/comms")), http) as (chat, _):
                     found = await chat.call_tool("search", {"query": "moonflower"})
                     assert len(found.structuredContent["hits"]) == 1
                 for path in (
-                    "/mcp/chat/ingest",
-                    "/settings/chat",
-                    "/mcp/chat_signal",
+                    "/mcp/comms/ingest",
+                    "/settings/comms",
+                    "/mcp/comms_signal",
                     "/mcp/botparty/delivery",
                 ):
                     assert (
                         await http.post(str(server.make_url(path)), json=initialize())
                     ).status_code == 404
         print(
-            "Drive discovery, Botparty, Signal import, Chat search, restart and private routes passed."
+            "Drive discovery, Botparty, Signal import, Comms search, restart and private routes passed."
         )
 
 

@@ -152,7 +152,7 @@ async def check_subscriptions(page, chat, other):
     await send("After close")
     await other.reload()
     await other.get_by_text("No messages yet.").wait_for()
-    await other.goto(urljoin(chat.url, "/settings/chat"))
+    await other.goto(urljoin(chat.url, "/settings/comms"))
     await search_chat(other, 0)
 
 
@@ -184,7 +184,7 @@ async def check_permissions(chrome, page, origin, cert):
 async def search_chat(page, count):
     await page.get_by_text("1 conversation" if count else "0 conversations", exact=True).wait_for()
     assert await page.get_by_role("tab").count() == 0
-    assert not await page.evaluate('mcpPageHost.available("chat", "admin")')
+    assert not await page.evaluate('mcpPageHost.available("comms", "admin")')
     body = await page.locator("body").inner_text()
     assert not any(term in body for term in ("Developer info", "Import & cleanup", "systemctl"))
     await page.get_by_role("searchbox").fill("moonflower")
@@ -231,9 +231,9 @@ async def trial(root, binary, tools, suite):
         users.write_text(json.dumps(assignments))
         services["hello"]["publish"] = True
         if suite:
-            services["chat"].update(
+            services["comms"].update(
                 publish=True,
-                name="org.example/chat",
+                name="org.example/comms",
                 version="1.0.0",
                 description="Search your messages.",
                 first_use="Ask your assistant to search your messages for moonflower.",
@@ -270,7 +270,7 @@ async def trial(root, binary, tools, suite):
             address = await article.locator("code").inner_text()
             assert address == origin + remote
             listed[listing["title"]] = address
-        assert set(listed) == ({"Hello", "Chat"} if suite else {"Hello"})
+        assert set(listed) == ({"Hello", "Comms"} if suite else {"Hello"})
         assert await page.locator("article").count() == len(listings)
         if suite:
             assert "/mcp/botparty" not in (await http.get(origin)).text
@@ -344,7 +344,7 @@ async def trial(root, binary, tools, suite):
             await check_permissions(chrome, page, origin, cert)
             await other.get_by_text("Sign out", exact=True).click()
             await other.close()
-            for path in ("botparty/main", "chat/ingest", "chat"):
+            for path in ("botparty/main", "comms/ingest", "comms"):
                 assert (
                     await page.evaluate("path => fetch('/wire/' + path).then(r => r.status)", path)
                     == 404
@@ -365,11 +365,11 @@ async def trial(root, binary, tools, suite):
                     socket.connect_to_server()
 
             offline = True
-            await page.route_web_socket("**/wire/chat/main", interrupt)
-            await page.goto(origin + "/settings/chat/index.html#signal")
-            await page.get_by_text("Chat is unavailable").wait_for()
+            await page.route_web_socket("**/wire/comms/main", interrupt)
+            await page.goto(origin + "/settings/comms/index.html#signal")
+            await page.get_by_text("Comms is unavailable").wait_for()
             assert "systemctl" not in await page.locator("body").inner_text()
-            await page.screenshot(path=tools / "chat-retry.png")
+            await page.screenshot(path=tools / "comms-retry.png")
             offline = False
             await page.get_by_role("button", name="Reload", exact=True).click()
             await search_chat(page, 1)

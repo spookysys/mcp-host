@@ -97,13 +97,13 @@ The [repeatable trials](TESTING.md) cover the following cases on Linux.
   A separate HTTP trial checked the public card, private service exclusion and absence of browser sign-in without a bundle.
   Chrome checked both directories at 360 pixels and the signed-in site on desktop.
   Canceling sign-in discarded the pending request. A retry returned to the selected settings page.
-  Two accounts used fresh SDK clients to authorize Hello and Chat separately from the listed URLs.
+  Two accounts used fresh SDK clients to authorize Hello and Comms separately from the listed URLs.
   Only the first account saw its changed greeting and the synthetic message. Each other service rejected the token.
   The trial also checked recovery after session expiry and sign-out.
   Without the assignment file, both pages hid service details. Restoring the file allowed a reload. Sign-out worked during the outage.
   A missing settings script returned a recovery page with a sign-out button. Reloading after restoration worked.
   The access service can check required files before startup. The gateway checks each executable against its selected service.
-  The gateway rejected swapped Hello and Chat binaries. Simulated declarations also checked collisions between private and agent sockets.
+  The gateway rejected swapped Hello and Comms binaries. Simulated declarations also checked collisions between private and agent sockets.
   The same Hello page also changed the greeting through a private local Cockpit session.
 - A separate [Keycloak trial](OPERATIONS.md#keycloak-example-for-hello) used version 26.8.3 in production mode on loopback.
   Chrome used generated accounts and separate consent prompts for settings and assistant access.
@@ -118,19 +118,19 @@ The [repeatable trials](TESTING.md) cover the following cases on Linux.
   Sign-in returned the second account directly to its empty chat window.
   Two windows on the first account received the same update. Closing one left the other subscribed.
   The second account still had an empty room after reload.
-- History refresh and Chat search use the main connection. The operator must enable it separately for each settings page backend.
+- History refresh and Comms search use the main connection. The operator must enable it separately for each settings page backend.
   Chrome refreshed an empty History index. Only the first account could find and open a synthetic Signal message.
-  The host rejected the Botparty main connection. Both the site and gateway denied Chat admin and ingest access.
-  Chat needs only the main connection. Admin access would let users read exports by server path and delete indexed data.
+  The host rejected the Botparty main connection. Both the site and gateway denied Comms admin and ingest access.
+  Comms needs only the main connection. Admin access would let users read exports by server path and delete indexed data.
   Chrome recovered from a simulated disconnect with Reload. The page omitted unselected tabs and local setup instructions.
-- Botparty, Drive, Signal and Chat ran with synthetic data.
+- Botparty, Drive, Signal and Comms ran with synthetic data.
   Drive returned identical instructions and tool lists locally and through the gateway before and after restart.
   The instructions named the cell update tool and omitted the hidden upload tool.
   In Chrome, Read-only hid the cell update tool from one account. The second account kept its original tools.
   Safe default restored the first account's tools. Neither assistant could list or call the tool that changes permissions.
   The daemons had no external network or Google credentials. No Drive action ran.
   An isolated GNOME keyring retained a synthetic secret across sessions.
-  Reinstalling the same binaries preserved a setting and the searchable Chat index.
+  Reinstalling the same binaries preserved a setting and the searchable Comms index.
 - Two selected services passed the Registry schema. The output directory excluded the private service.
   The command rejected a missing schema identifier and an invalid second listing before creating the directory.
   A second run left existing drafts unchanged. The trials do not publish or create external accounts.
@@ -157,7 +157,7 @@ Keep these suite pages private until the following checks pass.
 
 - Drive uses a desktop OAuth client. The callback goes to the browser's machine, so remote sign-in cannot finish.
   Verify an operator-managed web client, an HTTPS callback and separate user grants before offering Drive.
-- Chat search uses synthetic data. Review contact changes on the main connection and the source of each user's messages.
+- Comms search uses synthetic data. Review contact changes on the main connection and the source of each user's messages.
   Keep channel setup and Captioner private until their credentials, permissions and retention warnings pass separate checks.
 - History asks for paths on the host and an rclone destination. Verify how users can supply data without server access.
   Check file isolation and archive permissions before enabling these controls.

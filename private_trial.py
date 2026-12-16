@@ -146,14 +146,14 @@ def trial_site(suite):
             ("gdrive", "Drive"),
             ("botparty", "Botparty"),
             ("history", "History"),
-            ("chat", "Chat"),
+            ("comms", "Comms"),
         ):
             site["services"][name] = {
                 "title": title,
                 "description": "Private trial",
                 "first_use": "Review your settings.",
-                "settings": True if name == "chat" else "essentials",
-                "settings_main": "only" if name == "chat" else name == "history",
+                "settings": True if name == "comms" else "essentials",
+                "settings_main": "only" if name == "comms" else name == "history",
                 "publish": False,
             }
     return site
@@ -201,15 +201,15 @@ async def workers(root, binary, suite):
         await accounts(stack, root, binary, suite)
         if suite:
             async with ClientSession(connector=GatewayConnector(root, 1001)) as gateway:
-                for path in ("/settings/chat", "/settings/chat/ingest"):
+                for path in ("/settings/comms", "/settings/comms/ingest"):
                     async with gateway.get("http://localhost" + path) as reply:
                         assert reply.status == 404
-            signal = root / "chat_signald"
+            signal = root / "comms_signald"
             shutil.copy(suite / signal.name, signal)
             signal.chmod(0o755)
             home = root / "1001/private"
             async with run(root, signal, uid=1001) as process:
-                await wait_for(home / "mcp-chat_signal-admin.sock", process)
+                await wait_for(home / "mcp-comms_signal-admin.sock", process)
                 await import_history(home)
         print(root, flush=True)
         await asyncio.to_thread(sys.stdin.read)

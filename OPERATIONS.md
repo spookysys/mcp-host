@@ -23,7 +23,7 @@ Both processes need to read `site.json`. Only the access service needs `users.js
    Add `"settings_main": true` only if the page also needs the service's main connection.
    Set `"settings_main": "only"` to give the page the main connection without admin access.
    Both modes grant all main tools to the signed-in user. Review their permissions first.
-   Use `"only"` for hosted Chat. Its main tools include contact changes.
+   Use `"only"` for hosted Comms. Its main tools include contact changes.
    Its admin tools can read exports by server path and delete a channel from the index.
    Hiding a button does not restrict a connection.
    Check the routes with `--check`. The host validates each connection separately.

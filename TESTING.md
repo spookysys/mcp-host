@@ -10,7 +10,7 @@ npm install --prefix "$tools" --no-audit --ignore-scripts oidc-provider@9.16.1
 XDG_DATA_HOME="$tools" bun ../mcp-daemon/ui/build.ts hello
 ```
 
-For hosted Chat, use a Comms page that can search through the main connection alone (tested at `36e5a2a`).
+For hosted Comms, use a Comms page that can search through the main connection alone.
 
 Put a verified [Caddy binary](https://caddyserver.com/download) at `$tools/caddy`.
 Use Python 3.11 or later with aiohttp, httpx and Playwright. Install Chrome and OpenSSL.
@@ -20,7 +20,7 @@ Use a host with subordinate UID and GID ranges and the util-linux `unshare` comm
 ```sh
 timeout -k 5 90 unshare --user --map-auto --map-root-user python3 private_trial.py "$hello" "$tools/caddy"
 XDG_DATA_HOME="$tools" bun ../mcp-essentials/ui/build.ts essentials
-XDG_DATA_HOME="$tools" bun ../mcp-comms/ui/build.ts chat
+XDG_DATA_HOME="$tools" bun ../mcp-comms/ui/build.ts comms
 timeout -k 5 240 uv run --no-project --with 'mcp>=1.20,<2' --with aiohttp --with playwright python browser_trial.py "$hello" "$tools" ~/.local/libexec/mcp
 timeout -k 5 45 uv run --no-project --with 'mcp>=1.20,<2' --with aiohttp python suite_trial.py ~/.local/libexec/mcp
 timeout -k 5 25 sh keyring_trial.sh
@@ -35,19 +35,19 @@ timeout -k 5 25 sh keyring_trial.sh
   Restoring the bundle and reloading must restore the settings page.
   Check that only the first greeting changes. The shared Essentials page must show only Botparty, Drive and History.
   The trial sends two messages inside a temporary Botparty room. It checks subscription updates, independent close and isolation.
-  It also checks that the chat stylesheet loads and sign-in preserves the selected view.
-  The suite run also needs History, Chat and Signal. It refreshes an empty History index.
-  The trial checks that the gateway and the site deny Chat admin and ingest access.
-  Chrome opens an unavailable channel link. A simulated disconnect interrupts the initial Chat request.
+  It also checks that the comms stylesheet loads and sign-in preserves the selected view.
+  The suite run also needs History, Comms and Signal. It refreshes an empty History index.
+  The trial checks that the gateway and the site deny Comms admin and ingest access.
+  Chrome opens an unavailable channel link. A simulated disconnect interrupts the initial Comms request.
   Reload must restore search without showing other channels or shell commands.
-  Only the first account can find and open the synthetic Signal message in Chat.
+  Only the first account can find and open the synthetic Signal message in Comms.
   The trial runs the daemons in a separate network namespace without external access.
   Drive needs no Google account. Chrome sets Read-only on one account and restores Safe default.
   Fresh SDK sessions check the offered tools, the cell update instructions and the confirmation marker.
   For Hello alone, omit both suite builds and the last argument to `browser_trial.py`.
   It tests the real authorization code flow. The login accepts synthetic credentials. Never deploy that provider configuration.
   Inspect the screenshots under `$tools`. Remove the temporary directory after the checks.
-- The suite trial needs the default builds of Botparty, Drive, Chat and Signal.
+- The suite trial needs the default builds of Botparty, Drive, Comms and Signal.
   It copies binaries without desktop helpers. It uses isolated storage and an empty keyring.
   It compares local and hosted Drive instructions and tool lists before and after restart.
   It checks private Signal import, search after restart and the Botparty roster.
